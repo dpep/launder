@@ -2174,3 +2174,127 @@ fn version_is_a_word_not_any_ending() {
         ("ver 1.2.3.4", "ver 1.2.3.4"),
     ]);
 }
+
+// --- --env: credential values from the environment ---
+
+/// Fabricated credentials, as `--env` would read them.
+const ENV_HEX: &str = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c";
+const ENV_GHP: &str = concat!("ghp_Zq8vN2kLp4Rx", "Qm7TzY3wAbCdEf0123456789");
+
+fn with_env() -> Config {
+    Config {
+        env: launder::detect::env::EnvSecrets::from_vars(
+            [
+                ("GITHUB_TOKEN", ENV_HEX),
+                ("HOMEBREW_GITHUB_API_TOKEN", ENV_HEX),
+                ("GH_ENTERPRISE_TOKEN", ENV_GHP),
+                ("AWS_SECRET_ACCESS_KEY", "wJalrXUtnFEMI/K7MDENG+bPxRfiCY"),
+                // A credential name holding no secret: left alone.
+                ("TOKENIZERS_PARALLELISM", "false"),
+            ]
+            .map(|(k, v)| (k.to_string(), v.to_string())),
+        ),
+        ..Config::default()
+    }
+}
+
+#[test]
+fn env_scrubs_credential_values_by_name() {
+    let hex = ENV_HEX;
+    let ghp = ENV_GHP;
+    let rows = [
+        // A bare hex token reads as a commit SHA by shape; its value proves it.
+        (
+            format!("printenv: {hex}"),
+            "printenv: <GITHUB_TOKEN>".to_string(),
+        ),
+        // A real SHA is kept: it equals no credential.
+        (
+            "commit 89abcdef0123456789abcdef0123456789abcdef".to_string(),
+            "commit 89abcdef0123456789abcdef0123456789abcdef".to_string(),
+        ),
+        // Two variables share a value: named for the first, in name order.
+        (
+            format!("HOMEBREW_GITHUB_API_TOKEN={hex}"),
+            "HOMEBREW_GITHUB_API_TOKEN=<GITHUB_TOKEN>".to_string(),
+        ),
+        // A token the shape rules catch is named for its variable instead.
+        (
+            format!("Authorization: Bearer {ghp}"),
+            "Authorization: Bearer <GH_ENTERPRISE_TOKEN>".to_string(),
+        ),
+        (
+            format!("git clone https://oauth2:{hex}@github.com/dpep/x"),
+            "git clone https://oauth2:<GITHUB_TOKEN>@github.com/dpep/x".to_string(),
+        ),
+        (
+            format!(r#"{{"env":{{"GITHUB_TOKEN":"{hex}","TOKENIZERS_PARALLELISM":"false"}}}}"#),
+            r#"{"env":{"GITHUB_TOKEN":"<GITHUB_TOKEN>","TOKENIZERS_PARALLELISM":"false"}}"#
+                .to_string(),
+        ),
+        // Inside a longer run of characters, and URL-encoded.
+        (
+            format!("blob:{hex}xyz"),
+            "blob:<GITHUB_TOKEN>xyz".to_string(),
+        ),
+        (
+            "GET /s3?sig=wJalrXUtnFEMI%2FK7MDENG%2BbPxRfiCY&x=1".to_string(),
+            "GET /s3?sig=<AWS_SECRET_ACCESS_KEY>&x=1".to_string(),
+        ),
+    ];
+    let failures: Vec<String> = rows
+        .iter()
+        .filter_map(|(input, expected)| {
+            let got = launder(with_env(), input).0;
+            (&got != expected).then(|| format!("  expected: {expected:?}\n  got:      {got:?}"))
+        })
+        .collect();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn env_is_off_by_default() {
+    let input = format!("printenv: {ENV_HEX}");
+    assert_eq!(clean(&input), input);
+}
+
+#[test]
+fn env_value_inside_a_wider_secret_yields_to_it() {
+    // The variable holds part of a longer token; the whole token goes.
+    let cfg = || Config {
+        env: launder::detect::env::EnvSecrets::from_vars([(
+            "PARTIAL_TOKEN".to_string(),
+            "Zq8vN2kLp4RxQm7TzY3w".to_string(),
+        )]),
+        ..Config::default()
+    };
+    let token = concat!("ghp_Zq8vN2kLp4Rx", "Qm7TzY3wAbCdEf0123456789");
+    assert_eq!(launder(cfg(), &format!("t {token}")).0, "t <TOKEN_1>");
+}
+
+#[test]
+fn env_values_never_reach_any_output() {
+    let input = format!("a {ENV_HEX}\nb {ENV_GHP}\nc {ENV_HEX}");
+    for format in [Format::Text, Format::Preview, Format::Json, Format::Ndjson] {
+        for with_originals in [false, true] {
+            let mut engine = Engine::new(with_env());
+            let mut report = Report::new();
+            let mut buf = Vec::new();
+            let mut emitter = Emitter::new(&mut buf, format, with_originals);
+            for line in input.lines() {
+                let r = engine.process_line(line);
+                report.record(&r.findings);
+                emitter.line(&r).unwrap();
+            }
+            emitter.finish(&report).unwrap();
+            let out = String::from_utf8(buf).unwrap();
+            for secret in [ENV_HEX, ENV_GHP] {
+                assert!(
+                    !out.contains(secret),
+                    "{format:?} (with_originals={with_originals}) leaked:\n{out}"
+                );
+            }
+            assert!(out.contains("<GITHUB_TOKEN>"), "{format:?}:\n{out}");
+        }
+    }
+}

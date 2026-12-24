@@ -332,3 +332,30 @@ fn dash_reads_stdin_among_files() {
     assert_eq!(code, 0);
     assert_eq!(out, "mail <EMAIL_1>\nnext <EMAIL_2>\n");
 }
+
+/// `--env` reads the process environment; the library tests can't.
+#[test]
+fn env_reads_the_process_environment() {
+    let token = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c";
+    let line = format!("printenv: {token}\n");
+    let run_with = |args: &[&str]| {
+        let out = launder()
+            .args(args)
+            .env("DEMO_TOKEN", token)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .and_then(|mut child| {
+                child.stdin.take().unwrap().write_all(line.as_bytes())?;
+                child.wait_with_output()
+            })
+            .unwrap();
+        (out.status.code(), String::from_utf8(out.stdout).unwrap())
+    };
+    assert_eq!(
+        run_with(&["--env"]),
+        (Some(0), "printenv: <DEMO_TOKEN>\n".into())
+    );
+    assert_eq!(run_with(&["--env", "--check"]).0, Some(1));
+    assert_eq!(run_with(&[]), (Some(0), line.clone()));
+}
