@@ -6,6 +6,14 @@ exit codes — is the public API.
 Entries from 0.1.0 to 0.1.5 are reconstructed from tags and commit messages, so
 they summarise what shipped rather than every commit.
 
+## Unreleased
+
+### Added
+- **`--env`** scrubs the exact value of each credential variable in the
+  environment (`GITHUB_TOKEN`, `AWS_SECRET_ACCESS_KEY`, …) wherever it appears,
+  as `<GITHUB_TOKEN>`. It catches what shape can't, such as a bare 40-hex
+  token, which reads as a commit SHA. Off by default.
+
 ## 0.2.0 — 2026-11-22
 
 ### Changed (breaking)

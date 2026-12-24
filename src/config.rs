@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use anyhow::{Result, bail};
 
 use crate::detect::Kind;
+use crate::detect::env::EnvSecrets;
 use crate::watchlist::Watchlist;
 
 #[derive(Debug, Clone)]
@@ -18,6 +19,8 @@ pub struct Config {
     pub watch: Vec<String>,
     /// `--keep` terms: never scrubbed, unless a secret.
     pub keep: Vec<String>,
+    /// `--env`: credential values from the environment, scrubbed by name.
+    pub env: EnvSecrets,
 }
 
 impl Config {
@@ -53,6 +56,7 @@ impl Default for Config {
             watchlist: Watchlist::default(),
             watch: Vec::new(),
             keep: Vec::new(),
+            env: EnvSecrets::default(),
         }
     }
 }
