@@ -994,11 +994,11 @@ mod tests {
         };
         let mut cands = vec![
             secret(6, 26, keyed, 20, true),
-            secret(18, 35, Action::FixedSecret("<X_TOKEN>"), 254, false),
+            secret(18, 35, Action::FixedSecret("<X_TOKEN>".into()), 254, false),
         ];
         combine(line, &mut cands);
         assert_eq!(cands.len(), 1);
         assert_eq!((cands[0].start, cands[0].end), (6, 35));
-        assert!(matches!(cands[0].action, Action::FixedSecret("<X_TOKEN>")));
+        assert!(matches!(&cands[0].action, Action::FixedSecret(p) if p == "<X_TOKEN>"));
     }
 }
