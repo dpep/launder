@@ -151,8 +151,8 @@ pub enum Action {
     /// A username outside a path → `<USER_N>`: a standalone occurrence of a
     /// known identity, or a credential's login (`alice` in `alice:pw@host`).
     BareUser { user: String },
-    /// An unnumbered secret placeholder: `<PRIVATE_KEY>`.
-    FixedSecret(&'static str),
+    /// An unnumbered secret placeholder: `<PRIVATE_KEY>`, `<GITHUB_TOKEN>`.
+    FixedSecret(Cow<'static, str>),
     /// Preserve the original text; the span only blocks weaker detectors.
     Keep,
 }

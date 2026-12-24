@@ -147,7 +147,7 @@ impl Engine {
                 start,
                 end,
                 subtype: Some("private_key"),
-                action: Action::FixedSecret("<PRIVATE_KEY>"),
+                action: Action::FixedSecret(Cow::Borrowed("<PRIVATE_KEY>")),
                 rank: u8::MAX,
             });
         }
