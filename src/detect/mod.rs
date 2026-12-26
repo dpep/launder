@@ -41,7 +41,7 @@ pub fn detection_view(line: &str) -> Cow<'_, str> {
 /// A line that opens a JSON object or array. Only there is a backslash known
 /// to start an escape: in plain text it is as likely a Windows path
 /// (`C:\Users\nick`).
-fn is_json_line(line: &str) -> bool {
+pub(crate) fn is_json_line(line: &str) -> bool {
     let line = line.trim_start();
     line.starts_with('{')
         || line
@@ -111,6 +111,56 @@ fn is_control_escape(s: &[u8]) -> bool {
         .iter()
         .fold(0, |n, &b| n * 16 + (b as char).to_digit(16).unwrap_or(0));
     code < 0x20 || (0x7f..0xa0).contains(&code)
+}
+
+/// The escape sequences of a JSON line (`\\`, `\"`, `\n`, `\u00e9`), sorted:
+/// a replacement must take each whole or not at all, or the line stops being
+/// JSON. Empty for any other line.
+pub fn json_escapes(line: &str) -> Vec<(usize, usize)> {
+    if !line.contains('\\') || !is_json_line(line) {
+        return Vec::new();
+    }
+    let b = line.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] != b'\\' {
+            i += 1;
+            continue;
+        }
+        let len = match b.get(i + 1) {
+            Some(b'u') if b.len() >= i + 6 => 6,
+            Some(_) => 2,
+            None => 1,
+        };
+        out.push((i, i + len));
+        i += len;
+    }
+    out
+}
+
+/// Shrink `c` so neither end falls inside one of `escapes`; false when
+/// nothing is left of it.
+pub fn fit_to_escapes(c: &mut Candidate, escapes: &[(usize, usize)], text: &str) -> bool {
+    let inside = |pos: usize| {
+        let i = escapes.partition_point(|&(s, _)| s < pos);
+        i.checked_sub(1)
+            .map(|i| escapes[i])
+            .filter(|&(s, e)| s < pos && pos < e)
+    };
+    let (start, end) = (inside(c.start), inside(c.end));
+    if start.is_none() && end.is_none() {
+        return true;
+    }
+    c.start = start.map_or(c.start, |(_, e)| e);
+    c.end = end.map_or(c.end, |(s, _)| s);
+    if c.start >= c.end {
+        return false;
+    }
+    if let Action::Number { value, .. } = &mut c.action {
+        *value = text[c.start..c.end].to_string();
+    }
+    true
 }
 
 /// A detected region of a line and what to do with it.

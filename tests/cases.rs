@@ -1286,6 +1286,51 @@ fn keyed_cookie_values_are_redacted() {
     ]);
 }
 
+/// Laundering a JSON line leaves it a JSON line.
+#[test]
+fn json_line_stays_json() {
+    check(&[
+        // A header in a string ends with the string, not the line.
+        (
+            r#"{"out":"Cookie: sid=Qm7Tz9Lw2Xc4Vb6N","z":"tail"}"#,
+            r#"{"out":"Cookie: sid=<TOKEN_1>","z":"tail"}"#,
+        ),
+        (
+            r#"{"out":"Cookie: a=Qm7Tz9Lw2Xc4Vb6N\nb=Zq8vN2kLp4RxQm7T"}"#,
+            r#"{"out":"Cookie: a=<TOKEN_1>\nb=Zq8vN2kLp4RxQm7T"}"#,
+        ),
+        // A key ending its string has no value there.
+        (
+            r#"{"out":"Password: ","z":1}"#,
+            r#"{"out":"Password: ","z":1}"#,
+        ),
+        // A match never splits an escape.
+        (r#"{"k":"xéops@dpep.io"}"#, r#"{"k":"xé<EMAIL_1>"}"#),
+        (
+            r#"{"k":"curl -u n:Zq8vN2kL\\Users\\alice\\\"x"}"#,
+            r#"{"k":"curl -u n:<PASSWORD_1>\\\"x"}"#,
+        ),
+        (
+            r#"{"k":"-----BEGIN RSA PRIVATE KEY-----}","z":1}"#,
+            r#"{"k":"<PRIVATE_KEY>","z":1}"#,
+        ),
+        // Plain text keeps reading a header past a quote.
+        (
+            r#"Set-Cookie: sid="Qm7Tz9Lw2Xc4Vb6N"; Path=/"#,
+            r#"Set-Cookie: sid="<TOKEN_1>"; Path=/"#,
+        ),
+    ]);
+}
+
+/// One header's pairs are read once, so a line of many headers stays linear.
+#[test]
+fn many_cookie_headers_on_one_line_stay_fast() {
+    let line = "Cookie: a=bbbbbbbbbbbbb; ".repeat(10_000);
+    let started = std::time::Instant::now();
+    clean(&line);
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+}
+
 #[test]
 fn url_encoded_separators_are_keyed_values() {
     check(&[
