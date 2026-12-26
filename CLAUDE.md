@@ -73,7 +73,7 @@ launder/
     registry.rs    ← per-run placeholder registry + numbering
     detect/
       mod.rs       ← Candidate/Kind/Action/Label types, precedence/overlap resolution
-      env.rs       ← --env: credential values from the environment, by name
+      env.rs       ← credential values from the environment, by name
       paths.rs     ← home/user/tmpdir collapse
       secrets.rs   ← prefixes, jwt, private keys, logins, keyed values; `combine` owns overlapping secrets
       net.rs       ← email, ip (private-keep), host, mac

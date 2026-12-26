@@ -24,7 +24,6 @@ Examples:
   launder -r -o clean.log app.log     write a copy; summary on stderr
   launder --watch acme.com app.log    also scrub a company domain
   git diff | launder --check -r       fail a hook with a summary of what it found
-  some-tool 2>&1 | launder --env      also scrub this shell's tokens by name
 
 Exit codes:
   0  success; with --check, nothing needed scrubbing
@@ -93,10 +92,6 @@ struct Cli {
     /// Scrub every type except these (same names as --only).
     #[arg(long = "except", value_name = "TYPES", help_heading = "Scrubbing")]
     except: Option<String>,
-
-    /// Also scrub credential values from the environment (*_TOKEN, *_API_KEY, ...) as <NAME>.
-    #[arg(long = "env", help_heading = "Scrubbing")]
-    env: bool,
 
     /// Also scrub private, loopback, and multicast IPs (kept by default).
     #[arg(long = "all-ips", help_heading = "Scrubbing")]
@@ -168,11 +163,8 @@ fn execute(cli: &Cli) -> Result<bool> {
         watchlist: Watchlist::from_env(),
         watch: watch_terms(cli)?,
         keep: cli.keep.clone(),
-        env: if cli.env {
-            EnvSecrets::from_env()
-        } else {
-            EnvSecrets::default()
-        },
+        // Your own credentials, wherever they appear, named for their variable.
+        env: EnvSecrets::from_env(),
     };
     let format = if cli.dry_run {
         Format::Preview

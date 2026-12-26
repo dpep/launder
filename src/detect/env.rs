@@ -1,4 +1,4 @@
-//! Credentials from the environment (`--env`): the exact value of each
+//! Credentials from the environment: the exact value of each
 //! variable whose name marks it as a credential, scrubbed as `<NAME>` wherever
 //! it appears. Shape can't tell a bare 40-hex token from a commit SHA; knowing
 //! the value can.

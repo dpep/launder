@@ -19,7 +19,7 @@ pub struct Config {
     pub watch: Vec<String>,
     /// `--keep` terms: never scrubbed, unless a secret.
     pub keep: Vec<String>,
-    /// `--env`: credential values from the environment, scrubbed by name.
+    /// Credential values from the environment, scrubbed by name.
     pub env: EnvSecrets,
 }
 

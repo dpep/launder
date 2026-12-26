@@ -2464,9 +2464,9 @@ fn version_is_a_word_not_any_ending() {
     ]);
 }
 
-// --- --env: credential values from the environment ---
+// --- credential values from the environment ---
 
-/// Fabricated credentials, as `--env` would read them.
+/// Fabricated credentials, as the environment would hold them.
 const ENV_HEX: &str = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c";
 const ENV_GHP: &str = concat!("ghp_Zq8vN2kLp4Rx", "Qm7TzY3wAbCdEf0123456789");
 
@@ -2541,25 +2541,37 @@ fn env_scrubs_credential_values_by_name() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// The library reads no environment unless told to; the CLI always does.
 #[test]
-fn env_is_off_by_default() {
+fn env_is_empty_in_the_default_config() {
     let input = format!("printenv: {ENV_HEX}");
     assert_eq!(clean(&input), input);
 }
 
 #[test]
 fn env_value_inside_a_wider_secret_scrubs_the_whole_token() {
-    // The variable holds part of a longer token: the union goes, named for the
-    // higher-ranked match.
+    // The variable holds part of a longer token: the union goes, named for its
+    // shape, since `<PARTIAL_TOKEN>` would claim it was the variable's value.
     let cfg = || Config {
-        env: launder::detect::env::EnvSecrets::from_vars([(
-            "PARTIAL_TOKEN".to_string(),
-            "Zq8vN2kLp4RxQm7TzY3w".to_string(),
-        )]),
+        env: launder::detect::env::EnvSecrets::from_vars([
+            (
+                "PARTIAL_TOKEN".to_string(),
+                "Zq8vN2kLp4RxQm7TzY3w".to_string(),
+            ),
+            ("LEFT_TOKEN".to_string(), "a1B2c3D4e5F6g7H8i9J0".to_string()),
+            (
+                "RIGHT_TOKEN".to_string(),
+                "g7H8i9J0k1L2m3N4o5P6".to_string(),
+            ),
+        ]),
         ..Config::default()
     };
     let token = concat!("ghp_Zq8vN2kLp4Rx", "Qm7TzY3wAbCdEf0123456789");
-    assert_eq!(launder(cfg(), &format!("t {token}")).0, "t <PARTIAL_TOKEN>");
+    let input = format!("t {token}\nv Zq8vN2kLp4RxQm7TzY3w\nw a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6");
+    assert_eq!(
+        launder(cfg(), &input).0,
+        "t <TOKEN_1>\nv <PARTIAL_TOKEN>\nw <TOKEN_2>"
+    );
 }
 
 #[test]
