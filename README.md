@@ -50,6 +50,7 @@ No flags, no config. It streams a line at a time, so `tail -f app.log | launder`
 | `<SECRET_N>` | The value under a token, secret, or key word (`api_key=`, `client_secret:`), unless it looks like an identifier |
 | `<PASSWORD_N>` | The value under a password word, or the password in a URL or `curl -u` |
 | `<PRIVATE_KEY>` | A whole PEM private-key block |
+| `<GITHUB_TOKEN>`, … | The exact value of that credential variable in your environment |
 
 Numbers count per type in first-seen order, so a repeated value keeps its placeholder and "user X did A, then B" stays readable. Usernames and hostnames match in any case. Numbering lives only for one run: two runs number independently, and nothing is written to disk.
 
@@ -76,7 +77,7 @@ launder is structural: it matches shapes, prefixes, and key words. It does not u
 
 - **Names and street addresses.** `Jane Doe, 1 Main St` passes through.
 - **Your company's public hostnames.** `api.acme-corp.com` looks like any other public host. `--watch acme-corp.com` fixes that (see below).
-- **Bare tokens.** A random string with no known prefix and no credential word next to it (`session q7Xr2mLp9vZ4tK8sW1nB expired`) stays.
+- **Bare tokens.** A random string with no known prefix and no credential word next to it (`session q7Xr2mLp9vZ4tK8sW1nB expired`) stays, unless it's one of your own credentials (see below).
 - **Identifier-shaped values.** A single word or camel-case value, even under a key (`secret=HunterTwo`, `client_id=OrderService`), stays; most of those are names, not secrets.
 - **What comes before it's learned.** launder streams, so it can't go back: `Spring2026!` on a line above `password: Spring2026!` stays, as does `alice` above the first `/Users/alice`.
 - **Customer and account IDs.** `cus_48213`, `acct 99812231` stay.
@@ -150,6 +151,26 @@ export LAUNDER_WATCH="acme-corp.com hooli"
 ```
 
 The opposite is `--keep`: never scrub a term, such as a public host you want readers to see. A wider match that contains it is still scrubbed (under `--keep acme-corp.com`, `ops@acme-corp.com`, or a watched `api.acme-corp.com`), and a secret is always scrubbed.
+
+## Your own credentials
+
+A token printed on its own can't be told from a hash by its shape: a classic 40-character GitHub token looks just like a commit SHA. But launder can check what's in your environment: it scrubs the exact value of every credential variable it finds there, named for the variable:
+
+```text
+$ printenv GH_TOKEN; git log -1 --format='commit %H'
+0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c
+commit 89abcdef0123456789abcdef0123456789abcdef
+
+$ (printenv GH_TOKEN; git log -1 --format='commit %H') | launder
+<GH_TOKEN>
+commit 89abcdef0123456789abcdef0123456789abcdef
+```
+
+The SHA is kept because it isn't any variable's value. A credential variable is one whose name contains `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, `PASSPHRASE`, `CREDENTIAL`, `API_KEY`, `ACCESS_KEY`, `PRIVATE_KEY` or `AUTH_KEY` (with or without the `_`, in any case). Its value must be at least 16 characters, with no spaces, and must look generated: `SSH_AUTH_SOCK`'s path, a URL, `TOKENIZERS_PARALLELISM=false` and other words are left alone.
+
+A value matches anywhere it appears, including inside a longer string and URL-encoded (`%2F` for `/`). If two variables hold the same value, it's named for the first in alphabetical order. A longer secret holding the value is scrubbed whole and named for its own shape (`<TOKEN_1>`), since it isn't the variable's value. `-n` and `-j` show the variable's name, never its value.
+
+It only finds the credentials set now. A rotated token is gone from the environment, so scrub old logs before rotating. To leave a variable out, unset it for the run: `env -u GH_TOKEN launder app.log`.
 
 ## Usage
 

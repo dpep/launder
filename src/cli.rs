@@ -10,6 +10,7 @@ use clap::{ArgGroup, CommandFactory, Parser};
 use clap_complete::Shell;
 
 use crate::config::{self, Config};
+use crate::detect::env::EnvSecrets;
 use crate::emit::{Emitter, Format};
 use crate::engine::Engine;
 use crate::input::{Input, LineReader};
@@ -162,6 +163,8 @@ fn execute(cli: &Cli) -> Result<bool> {
         watchlist: Watchlist::from_env(),
         watch: watch_terms(cli)?,
         keep: cli.keep.clone(),
+        // Your own credentials, wherever they appear, named for their variable.
+        env: EnvSecrets::from_env(),
     };
     let format = if cli.dry_run {
         Format::Preview

@@ -8,6 +8,13 @@ they summarise what shipped rather than every commit.
 
 ## Unreleased
 
+### Added
+- The exact value of each credential variable in the environment
+  (`GITHUB_TOKEN`, `AWS_SECRET_ACCESS_KEY`, …) is scrubbed wherever it
+  appears, as `<GITHUB_TOKEN>`. It catches what shape can't, such as a bare
+  40-hex token, which reads as a commit SHA. Always on; to leave a variable
+  out, unset it for the run (`env -u NAME launder …`).
+
 ### Fixed
 - A URL or `curl -u` login that names a credential (`x-access-token`,
   `api-token`) no longer takes the rest of the line with its password:

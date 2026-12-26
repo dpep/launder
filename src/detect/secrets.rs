@@ -447,23 +447,14 @@ pub fn combine(line: &str, candidates: &mut Vec<Candidate>) {
 }
 
 /// One span for an overlapping run (sorted by start), labeled by its
-/// highest-rank member. Only a greedy value's run-on past every other member
+/// highest-rank member (an env name only for its own exact value). Only a greedy value's run-on past every other member
 /// may be dropped, and only when it reads as diagnostic text: a member whose
 /// extent its detector knows is never cut, nor a value whose key comes after
 /// the top member.
 fn merge(line: &str, run: Vec<Candidate>) -> Candidate {
     let start = run[0].start;
     let mut end = run.iter().map(|c| c.end).max().unwrap_or(start);
-    let top = run
-        .iter()
-        .reduce(|top, c| {
-            if (c.rank, c.width()) > (top.rank, top.width()) {
-                c
-            } else {
-                top
-            }
-        })
-        .expect("a run has a member");
+    let top = best(run.iter()).expect("a run has a member");
     let keep = run
         .iter()
         .filter(|c| !c.greedy || c.start >= top.end)
@@ -477,7 +468,22 @@ fn merge(line: &str, run: Vec<Candidate>) -> Candidate {
     let exact = run.iter().filter(|c| !c.greedy);
     let covered = exact.clone().map(|c| c.start).min() == Some(start)
         && exact.map(|c| c.end).max() >= Some(end);
-    let mut merged = top.clone();
+    // An env placeholder names one exact value; a span past it is some other
+    // secret, so the best other member names it, or a numbered token.
+    let mut merged = if top.subtype == Some("env") && (top.start, top.end) != (start, end) {
+        best(run.iter().filter(|c| c.subtype != Some("env")))
+            .cloned()
+            .unwrap_or_else(|| Candidate {
+                subtype: None,
+                action: Action::Number {
+                    label: Label::Token,
+                    value: String::new(),
+                },
+                ..top.clone()
+            })
+    } else {
+        top.clone()
+    };
     merged.start = start;
     merged.end = end;
     merged.greedy = !covered;
@@ -485,6 +491,17 @@ fn merge(line: &str, run: Vec<Candidate>) -> Candidate {
         *value = line[start..end].to_string();
     }
     merged
+}
+
+/// The highest-rank candidate, the widest on a tie.
+fn best<'a>(run: impl Iterator<Item = &'a Candidate>) -> Option<&'a Candidate> {
+    run.reduce(|top, c| {
+        if (c.rank, c.width()) > (top.rank, top.width()) {
+            c
+        } else {
+            top
+        }
+    })
 }
 
 /// Text a greedy value ran on into past the secret it holds: a sentence end
@@ -994,11 +1011,11 @@ mod tests {
         };
         let mut cands = vec![
             secret(6, 26, keyed, 20, true),
-            secret(18, 35, Action::FixedSecret("<X_TOKEN>"), 254, false),
+            secret(18, 35, Action::FixedSecret("<X_TOKEN>".into()), 254, false),
         ];
         combine(line, &mut cands);
         assert_eq!(cands.len(), 1);
         assert_eq!((cands[0].start, cands[0].end), (6, 35));
-        assert!(matches!(cands[0].action, Action::FixedSecret("<X_TOKEN>")));
+        assert!(matches!(&cands[0].action, Action::FixedSecret(p) if p == "<X_TOKEN>"));
     }
 }

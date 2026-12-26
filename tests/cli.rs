@@ -7,9 +7,19 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
+/// No credential from the caller's environment (or CI's) is scrubbed by name.
 fn launder() -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_launder"));
     cmd.env_remove("LAUNDER_WATCH");
+    for (name, _) in std::env::vars_os() {
+        let upper = name.to_string_lossy().to_uppercase();
+        if ["TOKEN", "SECRET", "PASS", "KEY", "CREDENTIAL"]
+            .iter()
+            .any(|w| upper.contains(w))
+        {
+            cmd.env_remove(name);
+        }
+    }
     cmd
 }
 
@@ -363,4 +373,27 @@ fn a_closed_pipe_ends_the_run_quietly() {
     let out = child.wait_with_output().unwrap();
     assert_eq!(String::from_utf8_lossy(&out.stderr), "");
     assert_eq!(out.status.code(), Some(0));
+}
+
+/// The CLI scrubs credential values from its environment; the library tests can't.
+#[test]
+fn scrubs_credential_values_from_the_environment() {
+    let token = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c";
+    let line = format!("printenv: {token}\n");
+    let run_with = |args: &[&str]| {
+        let out = launder()
+            .args(args)
+            .env("DEMO_TOKEN", token)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .and_then(|mut child| {
+                child.stdin.take().unwrap().write_all(line.as_bytes())?;
+                child.wait_with_output()
+            })
+            .unwrap();
+        (out.status.code(), String::from_utf8(out.stdout).unwrap())
+    };
+    assert_eq!(run_with(&[]), (Some(0), "printenv: <DEMO_TOKEN>\n".into()));
+    assert_eq!(run_with(&["--check"]).0, Some(1));
 }
