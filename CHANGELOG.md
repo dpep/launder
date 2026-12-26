@@ -12,6 +12,8 @@ they summarise what shipped rather than every commit.
 - A URL or `curl -u` login that names a credential (`x-access-token`,
   `api-token`) no longer takes the rest of the line with its password:
   `https://x-access-token:…@github.com/dpep/x` keeps `@github.com/dpep/x`.
+- `launder … | head` no longer prints `launder: Broken pipe (os error 32)`:
+  when the reader stops reading, launder stops and exits 0.
 
 ## 0.2.0 — 2026-11-22
 

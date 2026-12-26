@@ -114,11 +114,19 @@ pub fn run() -> ExitCode {
     match execute(&cli) {
         Ok(scrubbed) if scrubbed && cli.check => ExitCode::from(1),
         Ok(_) => ExitCode::SUCCESS,
+        // The reader stopped reading (`launder … | head`): done, like rg.
+        Err(e) if broken_pipe(&e) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("launder: {}", tilde(&format!("{e:#}")));
             ExitCode::from(2)
         }
     }
+}
+
+fn broken_pipe(e: &anyhow::Error) -> bool {
+    e.chain()
+        .filter_map(|c| c.downcast_ref::<io::Error>())
+        .any(|e| e.kind() == io::ErrorKind::BrokenPipe)
 }
 
 /// `msg` with `$HOME/` shown as `~/`: an error that echoes an input path
