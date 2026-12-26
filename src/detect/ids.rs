@@ -10,13 +10,13 @@ use regex::Regex;
 use super::{Action, Candidate};
 
 static UUID: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b")
+    Regex::new(r"(?-u:\b)[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(?-u:\b)")
         .unwrap()
 });
 
 /// A standalone hex run: git SHAs (7–40) and longer digests up to 64.
 static HEX_DIGEST: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\b[0-9a-fA-F]{7,64}\b").unwrap());
+    LazyLock::new(|| Regex::new(r"(?-u:\b)[0-9a-fA-F]{7,64}(?-u:\b)").unwrap());
 
 pub fn detect(line: &str, out: &mut Vec<Candidate>) {
     for m in UUID.find_iter(line) {

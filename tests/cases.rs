@@ -814,6 +814,42 @@ fn internal_host_label_must_end_the_name_or_mark_an_fqdn() {
 }
 
 #[test]
+fn a_non_ascii_letter_ends_a_word() {
+    // Word boundaries are ASCII: `é` next to a match is like `→` next to one.
+    check(&[
+        (
+            concat!("é", "ghp_AbCdEf0123456789", "AbCdEf0123456789"),
+            "é<TOKEN_1>",
+        ),
+        (
+            concat!("ghp_AbCdEf0123456789", "AbCdEf0123456789", "é"),
+            "<TOKEN_1>é",
+        ),
+        (
+            concat!("→", "ghp_AbCdEf0123456789", "AbCdEf0123456789"),
+            "→<TOKEN_1>",
+        ),
+        (concat!("ç", "AKIAQ7M2XK9L", "P4RZ8WV1"), "ç<TOKEN_1>"),
+        (
+            concat!("é", "password=", "Xk9Lp4Rz8Wv1Tn"),
+            "épassword=<PASSWORD_1>",
+        ),
+        ("ä8.8.8.8ü", "ä<IP_1>ü"),
+        ("8.8.8.8→", "<IP_1>→"),
+        ("mail ops@dpep.ioé", "mail <EMAIL_1>é"),
+        ("mac éaa:bb:cc:dd:ee:ff", "mac é<MAC_1>"),
+        ("host éweb-03.prod.acme.internal", "host é<HOST_1>"),
+        ("tmp /var/folders/ab/cdef123/Té/x", "tmp <TMPDIR>é/x"),
+        // Diagnostic IDs are still kept.
+        ("sha é1a2b3c4d5e6f7a8b", "sha é1a2b3c4d5e6f7a8b"),
+        (
+            "uuid é123e4567-e89b-12d3-a456-426614174000",
+            "uuid é123e4567-e89b-12d3-a456-426614174000",
+        ),
+    ]);
+}
+
+#[test]
 fn version_numbers_are_not_ips() {
     check(&[
         (

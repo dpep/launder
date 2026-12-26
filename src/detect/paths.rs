@@ -33,8 +33,9 @@ static WIN_HOME: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 /// macOS per-user temp dir: `[/private]/var/folders/<xx>/<yyyy…>/T` → `<TMPDIR>`.
-static MACOS_TMPDIR: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"(?:/private)?/var/folders/[^/\s'"]+/[^/\s'"]+/T\b"#).unwrap());
+static MACOS_TMPDIR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?:/private)?/var/folders/[^/\s'"]+/[^/\s'"]+/T(?-u:\b)"#).unwrap()
+});
 
 /// pytest's per-user temp root, `pytest-of-<u>`. Group 1 = username.
 static PYTEST_OF: LazyLock<Regex> =

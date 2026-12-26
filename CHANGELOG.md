@@ -17,6 +17,11 @@ they summarise what shipped rather than every commit.
 - A long run no longer slows down as it scrubs more distinct secrets. A 275 MB
   log of session transcripts that ran for over 10 minutes takes under a
   minute.
+- A secret, address, or host glued to a non-ASCII letter is now scrubbed:
+  `éghp_…` was left raw and now reads `é<TOKEN_1>`. IPs, emails, MACs,
+  hosts, and the macOS temp dir follow the same rule (`ä8.8.8.8ü` →
+  `ä<IP_1>ü`). Lines with any non-ASCII text are also scrubbed several times
+  faster.
 
 ## 0.2.0 — 2026-11-22
 
