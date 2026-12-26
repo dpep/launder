@@ -23,24 +23,33 @@ pub fn detection_view(line: &str) -> Cow<'_, str> {
         return Cow::Borrowed(line);
     }
     let mut bytes = line.as_bytes().to_vec();
+    blank_ansi(&mut bytes);
+    // Only ASCII bytes were rewritten, so UTF-8 validity is unchanged.
+    Cow::Owned(String::from_utf8(bytes).expect("ASCII-only rewrite"))
+}
+
+fn blank_ansi(bytes: &mut [u8]) {
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] != 0x1b || bytes.get(i + 1) != Some(&b'[') {
             i += 1;
             continue;
         }
-        let mut end = i + 2;
-        while end < bytes.len() && (0x20..=0x3f).contains(&bytes[end]) {
-            end += 1;
-        }
-        if end < bytes.len() && (0x40..=0x7e).contains(&bytes[end]) {
-            end += 1;
-        }
+        let end = csi_end(bytes, i + 2);
         bytes[i..end].fill(b' ');
         i = end;
     }
-    // Only ASCII bytes were rewritten, so UTF-8 validity is unchanged.
-    Cow::Owned(String::from_utf8(bytes).expect("ASCII-only rewrite"))
+}
+
+/// The end of a CSI sequence whose parameters start at `at`.
+fn csi_end(bytes: &[u8], mut at: usize) -> usize {
+    while at < bytes.len() && (0x20..=0x3f).contains(&bytes[at]) {
+        at += 1;
+    }
+    if at < bytes.len() && (0x40..=0x7e).contains(&bytes[at]) {
+        at += 1;
+    }
+    at
 }
 
 /// A detected region of a line and what to do with it.
