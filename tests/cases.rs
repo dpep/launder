@@ -513,6 +513,9 @@ fn secrets_never_expose_original_even_with_flag() {
         json.get("original").is_none(),
         "secret leaked original: {json}"
     );
+    // Nor does the finding itself hold it.
+    let debug = format!("{findings:?}");
+    assert!(!debug.contains("AbCdEf0123456789"), "{debug}");
 
     // Every output format, with and without --with-originals.
     let raw = [
