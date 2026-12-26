@@ -1776,6 +1776,95 @@ fn narrow_secret_inside_a_wider_one_redacts_the_whole() {
 }
 
 #[test]
+fn overlapping_secrets_never_leave_one_raw() {
+    check(&[
+        // A token after the top member is not trimmed off with the run-on.
+        (
+            concat!(
+                r#""secret":"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl"#,
+                r#"; ghp_abcdefghijklmnopqrstuvwxyz0123456789""#
+            ),
+            r#""secret":"<JWT_1>""#,
+        ),
+        // Nor is a value whose own key comes after it.
+        (
+            concat!(
+                r#""secret":"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl"#,
+                r#";password=Qm7Tz9Lw2Xc4Vb6N""#
+            ),
+            r#""secret":"<JWT_1>""#,
+        ),
+        (
+            concat!(
+                "password=https://u:Zq8vN2kLp4Rx@db.example.com/x",
+                "?token=Qm7Tz9Lw2Xc4Vb6N"
+            ),
+            "password=<PASSWORD_1>",
+        ),
+        // A token running into a private key is part of the key's span.
+        (
+            concat!(
+                "sk-proj-Zq8vN2kLp4RxQm7TzY3w",
+                "AbCd-----BEGIN RSA PRIVATE KEY-----"
+            ),
+            "<PRIVATE_KEY>",
+        ),
+        // Neighbours: run-on that is diagnostic text is still trimmed.
+        (
+            concat!("password=ghp_abcdefghijklm", "nop1234567890abcdef."),
+            "password=<TOKEN_1>.",
+        ),
+        (
+            "Authorization: Bearer Zq8vN2kLp4RxQm7T|grep x",
+            "Authorization: Bearer <TOKEN_1>|grep x",
+        ),
+        (
+            concat!("token=ghp_abcdefghijklm", "nop1234567890abcdef@hunter2"),
+            "token=<TOKEN_1>",
+        ),
+        // A repeat of a password that ended at an escaped quote keeps the quote.
+        (
+            r#"token:Zq8vN2kL\"curl -u n:Zq8vN2kL\""#,
+            r#"token:<SECRET_1>\"curl -u n:<PASSWORD_1>\""#,
+        ),
+        // A login naming a credential is no key, so nothing runs on to the
+        // next URL.
+        (
+            concat!(
+                "s|https://x-access-token:Zq8vN2kLp4Rx@github.com/dpep/x|",
+                "https://oauth2:Qm7Tz9Lw2Xc4@github.com/dpep/x|"
+            ),
+            concat!(
+                "s|https://x-access-token:<PASSWORD_1>@github.com/dpep/x|",
+                "https://oauth2:<PASSWORD_2>@github.com/dpep/x|"
+            ),
+        ),
+    ]);
+}
+
+/// A value read greedily under one key, seen again where a URL says where the
+/// password ends, does not take the URL's host with it.
+#[test]
+fn repeated_greedy_value_stops_at_a_url_host() {
+    check(&[
+        (
+            concat!(
+                "--password Zq8vN2kLp4RxQm7T@db.example.com/path ",
+                "https://user:Zq8vN2kLp4RxQm7T@db.example.com/path"
+            ),
+            "--password <PASSWORD_1> https://user:<PASSWORD_2>@db.example.com/path",
+        ),
+        (
+            concat!(
+                "https://user:AKIAZZZZYYYYXXXXWWWW@db.example.com/path ",
+                "token=AKIAZZZZYYYYXXXXWWWW@db.example.com/path"
+            ),
+            "https://user:<TOKEN_1>@db.example.com/path token=<TOKEN_1>@db.example.com/path",
+        ),
+    ]);
+}
+
+#[test]
 fn longer_dotted_number_run_is_not_an_ip() {
     check(&[
         ("oid 1.3.6.1.4.1.2021 walk", "oid 1.3.6.1.4.1.2021 walk"),

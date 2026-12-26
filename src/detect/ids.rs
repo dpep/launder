@@ -38,5 +38,6 @@ fn keep(start: usize, end: usize, subtype: &'static str) -> Candidate {
         subtype: Some(subtype),
         action: Action::Keep,
         rank: 0,
+        greedy: false,
     }
 }

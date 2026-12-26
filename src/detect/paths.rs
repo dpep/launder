@@ -92,6 +92,7 @@ pub fn detect(line: &str, out: &mut Vec<Candidate>) {
             subtype: Some("macos_tmpdir"),
             action: Action::Tmpdir,
             rank: 0,
+            greedy: false,
         });
     }
 
@@ -136,6 +137,7 @@ fn path_user(start: usize, end: usize, subtype: &'static str, user: &str) -> Can
             user: user.to_string(),
         },
         rank: 0,
+        greedy: false,
     }
 }
 
@@ -155,6 +157,7 @@ fn home(
             bare_eligible,
         },
         rank: 0,
+        greedy: false,
     }
 }
 

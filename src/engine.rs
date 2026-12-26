@@ -149,6 +149,7 @@ impl Engine {
                 subtype: Some("private_key"),
                 action: Action::FixedSecret("<PRIVATE_KEY>"),
                 rank: u8::MAX,
+                greedy: false,
             });
         }
         // Path detection always runs: the identities it finds feed bare-username
@@ -166,6 +167,7 @@ impl Engine {
         // Secret detection always runs; it also finds logins (URL, curl,
         // .netrc), which are users.
         detect::secrets::detect(text, self.known_secrets(text), &mut candidates);
+        detect::secrets::combine(text, &mut candidates);
         // Diagnostic-ID preservation always runs (it only ever keeps text).
         detect::ids::detect(text, &mut candidates);
         if self.cfg.enabled(Kind::Email) {
@@ -339,6 +341,7 @@ impl Engine {
                     subtype: None,
                     action: Action::BareUser { user: user.clone() },
                     rank: 0,
+                    greedy: false,
                 });
             }
         }
