@@ -14,6 +14,9 @@ they summarise what shipped rather than every commit.
   `https://x-access-token:…@github.com/dpep/x` keeps `@github.com/dpep/x`.
 - `launder … | head` no longer prints `launder: Broken pipe (os error 32)`:
   when the reader stops reading, launder stops and exits 0.
+- A long run no longer slows down as it scrubs more distinct secrets. A 275 MB
+  log of session transcripts that ran for over 10 minutes takes under a
+  minute.
 
 ## 0.2.0 — 2026-11-22
 
