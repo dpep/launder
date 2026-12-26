@@ -143,6 +143,41 @@ fn token_after_json_escape_is_redacted() {
     ]);
 }
 
+/// A secret is found after an escape however many times the text was quoted
+/// (JSON holding JSON writes `\\n`) or when it isn't JSON at all (a printed
+/// repr). Paths still read those backslashes as separators.
+#[test]
+fn token_after_any_escape_is_redacted() {
+    check(&[
+        (
+            concat!(
+                r#"{"m":"{\"out\":\"ok\\nghp_Q7m2Xk9L"#,
+                r#"p4Rz8Wv1Tn\"}"}"#
+            ),
+            r#"{"m":"{\"out\":\"ok\\n<TOKEN_1>\"}"}"#,
+        ),
+        (
+            concat!(r#"{"m":"x\\\\\\tAKIA"#, r#"ABCDEFGHIJKLMNOP y"}"#),
+            r#"{"m":"x\\\\\\t<TOKEN_1> y"}"#,
+        ),
+        (
+            concat!(r"error: 'ok\nghp_Q7m2Xk9L", r"p4Rz8Wv1Tn'"),
+            r"error: 'ok\n<TOKEN_1>'",
+        ),
+        (
+            concat!(
+                r"b'x\r\neyJhbGciOiJIUzI1NiJ9",
+                r".eyJzdWIiOiIxIn0.c2lnbmF0dXJl'"
+            ),
+            r"b'x\r\n<JWT_1>'",
+        ),
+        (
+            r#"{"p":"C:\\Users\\nick\\tmp\\nonce"}"#,
+            r#"{"p":"C:\\Users\\nick\\tmp\\nonce"}"#,
+        ),
+    ]);
+}
+
 #[test]
 fn quoted_keys_are_redacted() {
     check(&[

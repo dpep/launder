@@ -33,6 +33,8 @@ they summarise what shipped rather than every commit.
 - In a JSON line, a secret, address or IP right after a string escape
   (`"ok\nghp_…"`, `\t`, `\u001b[31m`) is caught, and a value under a
   credential key stops at the escape instead of taking the text after it.
+  A secret is also caught after an escape in JSON quoted twice (`\\nghp_…`)
+  and after a literal `\n`, `\t` or `\r` in plain text (`'ok\nghp_…'`).
 - Laundering a JSON line leaves valid JSON: no replacement splits a string
   escape, a key ending its string (`"Password: "`) takes no value from the
   next field, a private-key header in a string ends with the string, and a
