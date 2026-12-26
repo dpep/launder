@@ -758,19 +758,31 @@ fn is_placeholder_value(s: &str) -> bool {
 }
 
 /// The value that starts at `at`. A quoted value runs to the closing quote at
-/// the same escape depth (`"…"`, `\"…\"`), spaces and commas included; an
-/// unclosed one is read as unquoted.
+/// the same escape depth (`"…"`, `\"…\"`), spaces and commas included, or to
+/// a line-break escape before it; an unclosed one is read as unquoted.
 fn value_span(line: &str, at: usize) -> (usize, usize) {
     let rest = &line[at..];
     let escapes = rest.bytes().take_while(|&b| b == b'\\').count();
     if let Some(q @ (b'"' | b'\'')) = rest.as_bytes().get(escapes).copied() {
         let body = at + escapes + 1;
         if let Some(len) = closing_quote(&line[body..], &rest[..=escapes], q) {
+            let len = blanked_escape(&line[body..body + len]).unwrap_or(len);
             return (body + scheme_len(&line[body..body + len]), body + len);
         }
         return unquoted_span(line, body);
     }
     unquoted_span(line, at + scheme_len(rest))
+}
+
+/// Where the first escape [`super::detection_view`] blanked starts: a
+/// backslash ending an odd run, then a space.
+fn blanked_escape(value: &str) -> Option<usize> {
+    let b = value.as_bytes();
+    (1..b.len())
+        .find(|&i| {
+            b[i] == b' ' && b[..i].iter().rev().take_while(|&&c| c == b'\\').count() % 2 == 1
+        })
+        .map(|i| i - 1)
 }
 
 /// An auth scheme before the credential (`Bearer …`), which stays readable.
@@ -898,7 +910,7 @@ pub fn private_key(line: &str) -> Option<(usize, usize, bool)> {
     {
         return Some((start, header_end + end_at, false));
     }
-    let body = rest.trim_start_matches(['\\', 'r', 'n']);
+    let body = rest.trim_start_matches(['\\', 'r', 'n', ' ']);
     let escaped = rest.starts_with('\\') && body.len() < rest.len();
     if !escaped || !body.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '+' || c == '/') {
         return Some((start, line.len(), true));
