@@ -166,6 +166,7 @@ impl Engine {
         // Secret detection always runs; it also finds logins (URL, curl,
         // .netrc), which are users.
         detect::secrets::detect(text, self.known_secrets(text), &mut candidates);
+        detect::secrets::combine(text, &mut candidates);
         // Diagnostic-ID preservation always runs (it only ever keeps text).
         detect::ids::detect(text, &mut candidates);
         if self.cfg.enabled(Kind::Email) {

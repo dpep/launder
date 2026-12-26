@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use super::{Action, Candidate, Label};
+use super::{Action, Candidate, Kind, Label};
 
 /// Known-prefix / structurally-shaped credentials. All map to `<TOKEN_N>`.
 struct Prefix {
@@ -391,24 +391,23 @@ fn cookies(line: &str, out: &mut Vec<Candidate>) {
     }
 }
 
-/// `known` are copies of secrets already seen; they merge with what the
-/// detectors find, so neither can leave part of the other raw.
+/// Push the secret candidates `line` holds, and its logins. `known` are copies
+/// of secrets already seen. Overlaps are left for [`combine`].
 pub fn detect(line: &str, known: Vec<Candidate>, out: &mut Vec<Candidate>) {
-    let from = out.len();
     out.extend(known);
     scan(line, out);
-    merge_overlaps(line, out, from);
 }
 
-/// Merge overlapping secrets in `out[from..]` into one span, labeled by its
-/// highest-rank member, so a narrow match inside a wider one can't leave the
-/// wider one's tail raw. A tail that holds no secret material is left out,
-/// so the span is the member's own and keeps its number. Logins
-/// (`BareUser`) are left alone.
-fn merge_overlaps(line: &str, out: &mut Vec<Candidate>, from: usize) {
-    let (mut secrets, logins): (Vec<_>, Vec<_>) = out
-        .drain(from..)
-        .partition(|c| matches!(c.action, Action::Number { .. }));
+/// The one place overlapping secret candidates are combined: merge each
+/// overlapping run into one span, labeled by its highest-rank member, so a
+/// narrow match inside a wider one can't leave the wider one's tail raw. A
+/// tail that holds no secret material is left out, so the span is the
+/// member's own and keeps its number. Only numbered secrets combine.
+pub fn combine(line: &str, candidates: &mut Vec<Candidate>) {
+    let (mut secrets, rest): (Vec<_>, Vec<_>) = candidates
+        .drain(..)
+        .partition(|c| matches!(c.action, Action::Number { .. }) && c.kind() == Some(Kind::Secret));
+    *candidates = rest;
     secrets.sort_by_key(|c| (c.start, Reverse(c.end)));
     // Each group: its extent and its highest-rank member.
     let mut groups: Vec<(usize, usize, Candidate)> = Vec::new();
@@ -432,9 +431,8 @@ fn merge_overlaps(line: &str, out: &mut Vec<Candidate>, from: usize) {
         if let Action::Number { value, .. } = &mut top.action {
             *value = line[start..end].to_string();
         }
-        out.push(top);
+        candidates.push(top);
     }
-    out.extend(logins);
 }
 
 /// Text a greedy value ran on into past the secret it holds: a sentence end
