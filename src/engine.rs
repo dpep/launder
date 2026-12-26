@@ -22,8 +22,9 @@ pub struct Finding {
     pub col: usize,
     pub len: usize,
     pub replacement: String,
-    /// The raw matched text. Never emitted for secrets.
-    pub original: String,
+    /// The raw matched text; `None` for a secret, so no output or `Debug`
+    /// can show it. Read through [`crate::emit::revealable`].
+    pub(crate) original: Option<String>,
     /// Byte span within the source line (internal; not serialized).
     byte_start: usize,
     byte_end: usize,
@@ -262,7 +263,7 @@ impl Engine {
             col: 0, // set by `set_columns`
             len: original.chars().count(),
             replacement,
-            original,
+            original: (!kind.is_secret()).then_some(original),
             byte_start: c.start,
             byte_end: c.end,
         })

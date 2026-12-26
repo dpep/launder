@@ -29,7 +29,7 @@ pub enum Format {
 
 /// A finding's original text, unless it is a secret.
 pub fn revealable(f: &Finding) -> Option<&str> {
-    (!f.kind.is_secret()).then_some(f.original.as_str())
+    f.original.as_deref()
 }
 
 /// One output line: its input line number, laundered text, and what changed.
