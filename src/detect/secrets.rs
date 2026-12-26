@@ -141,6 +141,7 @@ fn login(
             user: name.to_string(),
         },
         rank: 0,
+        greedy: false,
     });
 }
 
@@ -167,6 +168,7 @@ fn token_login(
             value: name.to_string(),
         },
         rank: 40,
+        greedy: false,
     });
     true
 }
@@ -183,6 +185,8 @@ fn userinfo_password(
     subtype: &'static str,
     out: &mut Vec<Candidate>,
 ) {
+    // A trailing `\` escapes the quote after it, as in `\"curl -u u:pw\"`.
+    let end = start + line[start..end].trim_end_matches('\\').len();
     // `curl -u KEY:` sends an empty password.
     if start == end {
         return;
@@ -196,6 +200,7 @@ fn userinfo_password(
             value: line[start..end].to_string(),
         },
         rank: 40,
+        greedy: false,
     });
 }
 
@@ -386,6 +391,7 @@ fn cookies(line: &str, out: &mut Vec<Candidate>) {
                     value: val.as_str().to_string(),
                 },
                 rank: 30,
+                greedy: true,
             });
         }
     }
@@ -398,46 +404,78 @@ pub fn detect(line: &str, known: Vec<Candidate>, out: &mut Vec<Candidate>) {
     scan(line, out);
 }
 
-/// The one place overlapping secret candidates are combined: merge each
-/// overlapping run into one span, labeled by its highest-rank member, so a
-/// narrow match inside a wider one can't leave the wider one's tail raw. A
-/// tail that holds no secret material is left out, so the span is the
-/// member's own and keeps its number. Only numbered secrets combine.
+/// The one place overlapping secret candidates are combined, whichever
+/// detector found them: each overlapping run becomes one span over their
+/// union, so no member is left partly raw. See [`merge`].
 pub fn combine(line: &str, candidates: &mut Vec<Candidate>) {
     let (mut secrets, rest): (Vec<_>, Vec<_>) = candidates
         .drain(..)
-        .partition(|c| matches!(c.action, Action::Number { .. }) && c.kind() == Some(Kind::Secret));
+        .partition(|c| c.kind() == Some(Kind::Secret));
     *candidates = rest;
     secrets.sort_by_key(|c| (c.start, Reverse(c.end)));
-    // Each group: its extent and its highest-rank member.
-    let mut groups: Vec<(usize, usize, Candidate)> = Vec::new();
+    let mut runs: Vec<Vec<Candidate>> = Vec::new();
+    let mut reach = 0;
     for c in secrets {
-        match groups.last_mut() {
-            Some((_, end, top)) if c.start < *end => {
-                *end = (*end).max(c.end);
-                if (c.rank, c.width()) > (top.rank, top.width()) {
-                    *top = c;
-                }
+        match runs.last_mut() {
+            Some(run) if c.start < reach => {
+                reach = reach.max(c.end);
+                run.push(c);
             }
-            _ => groups.push((c.start, c.end, c)),
+            _ => {
+                reach = c.end;
+                runs.push(vec![c]);
+            }
         }
     }
-    for (start, mut end, mut top) in groups {
-        if end > top.end && is_diagnostic_tail(&line[top.end..end]) {
-            end = top.end;
-        }
-        top.start = start;
-        top.end = end;
-        if let Action::Number { value, .. } = &mut top.action {
-            *value = line[start..end].to_string();
-        }
-        candidates.push(top);
+    candidates.extend(runs.into_iter().map(|run| merge(line, run)));
+}
+
+/// One span for an overlapping run (sorted by start), labeled by its
+/// highest-rank member. Only a greedy value's run-on past every other member
+/// may be dropped, and only when it reads as diagnostic text: a member whose
+/// extent its detector knows is never cut, nor a value whose key comes after
+/// the top member.
+fn merge(line: &str, run: Vec<Candidate>) -> Candidate {
+    let start = run[0].start;
+    let mut end = run.iter().map(|c| c.end).max().unwrap_or(start);
+    let top = run
+        .iter()
+        .reduce(|top, c| {
+            if (c.rank, c.width()) > (top.rank, top.width()) {
+                c
+            } else {
+                top
+            }
+        })
+        .expect("a run has a member");
+    let keep = run
+        .iter()
+        .filter(|c| !c.greedy || c.start >= top.end)
+        .map(|c| c.end)
+        .fold(top.end, usize::max);
+    if end > keep && is_diagnostic_tail(&line[keep..end]) {
+        end = keep;
     }
+    // Greedy unless members of known extent cover the whole span: a later
+    // copy of it is then cut like the value it was read from.
+    let exact = run.iter().filter(|c| !c.greedy);
+    let covered = exact.clone().map(|c| c.start).min() == Some(start)
+        && exact.map(|c| c.end).max() >= Some(end);
+    let mut merged = top.clone();
+    merged.start = start;
+    merged.end = end;
+    merged.greedy = !covered;
+    if let Action::Number { value, .. } = &mut merged.action {
+        *value = line[start..end].to_string();
+    }
+    merged
 }
 
 /// Text a greedy value ran on into past the secret it holds: a sentence end
-/// (`.`), a line number (`:42`), or a shell pipe/separator (`|grep`). Anything
-/// else (`:hunter2`, `.Zx9Q`, `%2B…`) may be secret material and stays merged.
+/// (`.`), a line number (`:42`), a shell pipe/separator (`|grep`), the host
+/// after a credential (`@db.example.com/path`), or an escaped line break
+/// ending a string (`\n`). Anything else (`:hunter2`,
+/// `.Zx9Q`, `%2B…`) may be secret material and stays merged.
 fn is_diagnostic_tail(tail: &str) -> bool {
     let rest = tail.trim_start_matches(|c: char| {
         c.is_ascii_punctuation() && !matches!(c, '+' | '/' | '=' | '%' | '-' | '_')
@@ -445,9 +483,19 @@ fn is_diagnostic_tail(tail: &str) -> bool {
     let punct = &tail[..tail.len() - rest.len()];
     !punct.is_empty()
         && (rest.is_empty()
+            || ESCAPED_BREAKS.is_match(tail)
             || rest.bytes().all(|b| b.is_ascii_digit())
-            || punct.contains(['|', ';', '&', '>', '<', ')']))
+            || punct.contains(['|', ';', '&', '>', '<', ')'])
+            || (punct == "@" && HOST_TAIL.is_match(rest)))
 }
+
+static ESCAPED_BREAKS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?:\\+[nr])+$").unwrap());
+
+/// A host, with optional port and path, as after a URL's `user:pass@`.
+static HOST_TAIL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?:localhost|[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)(?::[0-9]+)?(?:[/?#]\S*)?$")
+        .unwrap()
+});
 
 fn scan(line: &str, out: &mut Vec<Candidate>) {
     cookies(line, out);
@@ -465,6 +513,7 @@ fn scan(line: &str, out: &mut Vec<Candidate>) {
                     value: m.as_str().to_string(),
                 },
                 rank: 50,
+                greedy: false,
             });
         }
     }
@@ -483,6 +532,7 @@ fn scan(line: &str, out: &mut Vec<Candidate>) {
                     value: path.as_str().to_string(),
                 },
                 rank: 50,
+                greedy: false,
             });
         }
     }
@@ -497,6 +547,7 @@ fn scan(line: &str, out: &mut Vec<Candidate>) {
                 value: m.as_str().to_string(),
             },
             rank: 60,
+            greedy: false,
         });
     }
 
@@ -511,6 +562,7 @@ fn scan(line: &str, out: &mut Vec<Candidate>) {
                 value: tok.as_str().to_string(),
             },
             rank: 30,
+            greedy: false,
         });
     }
 
@@ -556,6 +608,7 @@ fn scan(line: &str, out: &mut Vec<Candidate>) {
                     value: line[start..end].to_string(),
                 },
                 rank: 20,
+                greedy: true,
             });
         }
     }
@@ -624,6 +677,7 @@ fn aws_secret_keys(line: &str, out: &mut Vec<Candidate>) {
                 value: s.to_string(),
             },
             rank: 20,
+            greedy: false,
         });
     }
 }
@@ -668,6 +722,7 @@ fn keyed(
             value: text.to_string(),
         },
         rank: 20,
+        greedy: true,
     });
 }
 
@@ -860,4 +915,40 @@ pub fn private_key(line: &str) -> Option<(usize, usize, bool)> {
 pub fn private_key_end(line: &str) -> Option<&str> {
     let (_, label, end) = find_tag(line, "-----END", 0)?;
     label_is_private_key(label).then(|| &line[end..])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn secret(start: usize, end: usize, action: Action, rank: u8, greedy: bool) -> Candidate {
+        Candidate {
+            start,
+            end,
+            subtype: None,
+            action,
+            rank,
+            greedy,
+        }
+    }
+
+    /// Any secret source can push a candidate and rely on `combine`: an exact
+    /// match that only partly overlaps a keyed value takes the union, labeled
+    /// by the higher rank, so neither leaves part of itself raw.
+    #[test]
+    fn partial_overlap_scrubs_the_union() {
+        let line = "token=Aa1Bb2Cc3Dd4Bq7Zx9Lw,Cm4Kp2Rt";
+        let keyed = Action::Number {
+            label: Label::Secret,
+            value: "Aa1Bb2Cc3Dd4Bq7Zx9Lw".into(),
+        };
+        let mut cands = vec![
+            secret(6, 26, keyed, 20, true),
+            secret(18, 35, Action::FixedSecret("<X_TOKEN>"), 254, false),
+        ];
+        combine(line, &mut cands);
+        assert_eq!(cands.len(), 1);
+        assert_eq!((cands[0].start, cands[0].end), (6, 35));
+        assert!(matches!(cands[0].action, Action::FixedSecret("<X_TOKEN>")));
+    }
 }

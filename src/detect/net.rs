@@ -60,6 +60,7 @@ pub fn email(line: &str, out: &mut Vec<Candidate>) {
                 value: format!("{local}@{domain}").to_ascii_lowercase(),
             },
             rank: 0,
+            greedy: false,
         });
     }
 }
@@ -100,6 +101,7 @@ pub fn mac(line: &str, out: &mut Vec<Candidate>) {
                 value: m.as_str().to_ascii_lowercase(),
             },
             rank: 0,
+            greedy: false,
         });
     }
 }
@@ -131,6 +133,7 @@ fn ip_candidate(start: usize, end: usize, text: &str) -> Candidate {
             value: text.to_ascii_lowercase(),
         },
         rank: 0,
+        greedy: false,
     }
 }
 
@@ -144,6 +147,7 @@ fn host_candidate(start: usize, end: usize, text: &str, subtype: &'static str) -
             value: text.to_ascii_lowercase(),
         },
         rank: 0,
+        greedy: false,
     }
 }
 

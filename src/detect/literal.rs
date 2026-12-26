@@ -137,6 +137,7 @@ pub fn watch(watch: &[Term], lower: &str, out: &mut Vec<Candidate>) {
                     value: lower[start..end].to_string(),
                 },
                 rank: 0,
+                greedy: false,
             });
         }
     }

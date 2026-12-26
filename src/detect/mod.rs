@@ -54,6 +54,9 @@ pub struct Candidate {
     pub action: Action,
     /// Tiebreak within the same kind: higher wins (e.g. jwt over auth-bearer).
     pub rank: u8,
+    /// The end is where a value read after its key stopped, not where the
+    /// secret's own shape ends, so it may run past the secret.
+    pub greedy: bool,
 }
 
 impl Candidate {
@@ -335,6 +338,7 @@ mod tests {
                         subtype: None,
                         action,
                         rank: next(2) as u8,
+                        greedy: false,
                     }
                 })
                 .collect();

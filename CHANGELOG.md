@@ -22,6 +22,14 @@ they summarise what shipped rather than every commit.
   hosts, and the macOS temp dir follow the same rule (`ä8.8.8.8ü` →
   `ä<IP_1>ü`). Lines with any non-ASCII text are also scrubbed several times
   faster.
+- Overlapping secrets no longer leave one of them raw: a token after another
+  in one quoted value (`"secret":"<jwt>; ghp_…"`), a key's value after it
+  (`<jwt>;password=…`), and a token running into a private key's header are
+  all scrubbed.
+- A secret seen under a key and again in a URL (`https://user:…@db.example.com`)
+  keeps the URL's host.
+- A `curl -u user:pass` password inside an escaped JSON string keeps the
+  backslash of the `\"` after it.
 
 ## 0.2.0 — 2026-11-22
 

@@ -149,6 +149,7 @@ impl Engine {
                 subtype: Some("private_key"),
                 action: Action::FixedSecret("<PRIVATE_KEY>"),
                 rank: u8::MAX,
+                greedy: false,
             });
         }
         // Path detection always runs: the identities it finds feed bare-username
@@ -340,6 +341,7 @@ impl Engine {
                     subtype: None,
                     action: Action::BareUser { user: user.clone() },
                     rank: 0,
+                    greedy: false,
                 });
             }
         }
