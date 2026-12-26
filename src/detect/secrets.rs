@@ -27,33 +27,39 @@ static PREFIX_TOKENS: LazyLock<Vec<Prefix>> = LazyLock::new(|| {
     };
     vec![
         p(
-            r"\b(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,})\b",
+            r"(?-u:\b)(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,})(?-u:\b)",
             "github",
         ),
         // OpenAI and Anthropic: `sk-…`, `sk-proj-…`, `sk-ant-api03-…`. The body
         // carries `-` and `_`, and may end in one, so there is no trailing `\b`.
         Prefix {
             needs_upper: true,
-            ..p(r"\bsk-[A-Za-z0-9_\-]{20,}", "openai")
+            ..p(r"(?-u:\b)sk-[A-Za-z0-9_\-]{20,}", "openai")
         },
-        p(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b", "aws"),
-        p(r"\bAIza[A-Za-z0-9_\-]{35}\b", "google"),
-        p(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b", "slack"),
-        p(r"\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{16,}\b", "stripe"),
-        p(r"\bglpat-[A-Za-z0-9_\-]{20,}\b", "gitlab"),
-        p(r"\bnpm_[A-Za-z0-9]{36}\b", "npm"),
-        p(r"\bdckr_pat_[A-Za-z0-9_\-]{20,}", "docker"),
+        p(r"(?-u:\b)(?:AKIA|ASIA)[A-Z0-9]{16}(?-u:\b)", "aws"),
+        p(r"(?-u:\b)AIza[A-Za-z0-9_\-]{35}(?-u:\b)", "google"),
+        p(r"(?-u:\b)xox[baprs]-[A-Za-z0-9-]{10,}(?-u:\b)", "slack"),
         p(
-            r"\bSG\.[A-Za-z0-9_\-]{22}\.[A-Za-z0-9_\-]{43}\b",
+            r"(?-u:\b)(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{16,}(?-u:\b)",
+            "stripe",
+        ),
+        p(r"(?-u:\b)glpat-[A-Za-z0-9_\-]{20,}(?-u:\b)", "gitlab"),
+        p(r"(?-u:\b)npm_[A-Za-z0-9]{36}(?-u:\b)", "npm"),
+        p(r"(?-u:\b)dckr_pat_[A-Za-z0-9_\-]{20,}", "docker"),
+        p(
+            r"(?-u:\b)SG\.[A-Za-z0-9_\-]{22}\.[A-Za-z0-9_\-]{43}(?-u:\b)",
             "sendgrid",
         ),
-        p(r"\bhf_[A-Za-z0-9]{30,}\b", "huggingface"),
+        p(r"(?-u:\b)hf_[A-Za-z0-9]{30,}(?-u:\b)", "huggingface"),
         // A macaroon whose base64 always opens with `AgE`.
-        p(r"\bpypi-AgE[A-Za-z0-9_\-]{50,}", "pypi"),
-        p(r"\bdo[opr]_v1_[a-f0-9]{64}\b", "digitalocean"),
-        p(r"\bshp(?:at|ss|ca|pa)_[a-fA-F0-9]{32}\b", "shopify"),
-        p(r"\bkey-[0-9a-z]{32}\b", "mailgun"),
-        p(r"\bSK[0-9a-f]{32}\b", "twilio"),
+        p(r"(?-u:\b)pypi-AgE[A-Za-z0-9_\-]{50,}", "pypi"),
+        p(r"(?-u:\b)do[opr]_v1_[a-f0-9]{64}(?-u:\b)", "digitalocean"),
+        p(
+            r"(?-u:\b)shp(?:at|ss|ca|pa)_[a-fA-F0-9]{32}(?-u:\b)",
+            "shopify",
+        ),
+        p(r"(?-u:\b)key-[0-9a-z]{32}(?-u:\b)", "mailgun"),
+        p(r"(?-u:\b)SK[0-9a-f]{32}(?-u:\b)", "twilio"),
     ]
 });
 
@@ -62,12 +68,15 @@ static PREFIX_TOKENS: LazyLock<Vec<Prefix>> = LazyLock::new(|| {
 static WEBHOOKS: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
     vec![
         (
-            Regex::new(r"\bhooks\.slack\.com/(?:services|workflows|triggers)/([A-Za-z0-9_/\-]+)")
-                .unwrap(),
+            Regex::new(
+                r"(?-u:\b)hooks\.slack\.com/(?:services|workflows|triggers)/([A-Za-z0-9_/\-]+)",
+            )
+            .unwrap(),
             "slack_webhook",
         ),
         (
-            Regex::new(r"\bdiscord(?:app)?\.com/api/webhooks/([0-9]+/[A-Za-z0-9_\-]+)").unwrap(),
+            Regex::new(r"(?-u:\b)discord(?:app)?\.com/api/webhooks/([0-9]+/[A-Za-z0-9_\-]+)")
+                .unwrap(),
             "discord_webhook",
         ),
     ]
@@ -75,13 +84,15 @@ static WEBHOOKS: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
 
 /// JWT: three base64url segments. → `<JWT_N>`.
 static JWT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\beyJ[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\b").unwrap()
+    Regex::new(r"(?-u:\b)eyJ[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+(?-u:\b)").unwrap()
 });
 
 /// `Authorization:` header value (opaque token after an optional scheme word).
 static AUTH_HEADER: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\bAuthorization\s*:\s*(?:Bearer\s+|Basic\s+|Token\s+)?([A-Za-z0-9._\-+/=]+)")
-        .unwrap()
+    Regex::new(
+        r"(?i)(?-u:\b)Authorization\s*:\s*(?:Bearer\s+|Basic\s+|Token\s+)?([A-Za-z0-9._\-+/=]+)",
+    )
+    .unwrap()
 });
 
 /// Credentials in a URL / connection string: redact only the password. The
@@ -191,7 +202,7 @@ fn userinfo_password(
 /// The scheme of a percent-encoded URL (`https%3A%2F%2F`), as in a
 /// `redirect=` parameter. [`encoded_url_credential`] reads the authority.
 static ENCODED_URL: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)\b[a-z][a-z0-9+.\-]*%3a%2f%2f").unwrap());
+    LazyLock::new(|| Regex::new(r"(?i)(?-u:\b)[a-z][a-z0-9+.\-]*%3a%2f%2f").unwrap());
 
 /// Credentials in a percent-encoded URL, by the same rule as a plain one:
 /// the authority ends at an encoded `/`, `?` or `#`, the password runs to its
@@ -222,19 +233,20 @@ fn encoded_url_credential(line: &str, at: usize, out: &mut Vec<Candidate>) {
 /// `curl -u user:pass` / `--user user:pass`. Only after `curl`: elsewhere
 /// `-u 1000:1000` is a uid:gid.
 static CURL_USER: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"\bcurl\b.*?\s(?:-u|--user)(?:\s+|=)['"]?([^\s:'"]+):([^\s'"]*)"#).unwrap()
+    Regex::new(r#"(?-u:\b)curl(?-u:\b).*?\s(?:-u|--user)(?:\s+|=)['"]?([^\s:'"]+):([^\s'"]*)"#)
+        .unwrap()
 });
 
 /// `docker login -p PASS`. Only after `docker login`: elsewhere `-p` is a
 /// port, a path, a profile.
 static DOCKER_LOGIN_P: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\bdocker\s+login\b.*?\s-p(?:\s+|=)").unwrap());
+    LazyLock::new(|| Regex::new(r"(?-u:\b)docker\s+login(?-u:\b).*?\s-p(?:\s+|=)").unwrap());
 
 /// A `.netrc` entry, and its `login` / `password` tokens.
 static NETRC_LINE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\s*(?:machine\s+\S+|default)\s").unwrap());
 static NETRC_TOKEN: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\b(login|password)\s+(\S+)").unwrap());
+    LazyLock::new(|| Regex::new(r"(?-u:\b)(login|password)\s+(\S+)").unwrap());
 
 /// The words that make a key a credential key. Bare `key` is not one:
 /// `sort_key`, `cache_key` are not secrets, and `auth` is spelled out so
@@ -264,7 +276,7 @@ static XML_ELEMENT: LazyLock<Regex> = LazyLock::new(|| {
 /// [`value_span`] reads the value.
 static KEYED_VALUE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(
-        r#"(?i)\b(([a-z0-9_\-]*)({CREDENTIAL_WORDS}))\b(?:\\*["']\s*,|\\*["']?\s*(?:=>|[=:]|%3[ad]))\s*"#
+        r#"(?i)(?-u:\b)(([a-z0-9_\-]*)({CREDENTIAL_WORDS}))(?-u:\b)(?:\\*["']\s*,|\\*["']?\s*(?:=>|[=:]|%3[ad]))\s*"#
     ))
     .unwrap()
 });
@@ -278,7 +290,7 @@ static KEYED_HINT: LazyLock<Regex> =
 /// `Cookie:` / `Set-Cookie:` header, or the same as a quoted key
 /// (`"cookie":"…"`); its `name=value` pairs are split below.
 static COOKIE_HEADER: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"(?i)\b(?:set-)?cookie\\*["']?\s*:\s*"#).unwrap());
+    LazyLock::new(|| Regex::new(r#"(?i)(?-u:\b)(?:set-)?cookie\\*["']?\s*:\s*"#).unwrap());
 
 static COOKIE_PAIR: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"([^=;\s]+)=([^;\s]+)").unwrap());

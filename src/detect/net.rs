@@ -16,13 +16,13 @@ use super::{Action, Candidate, Label};
 /// URL-encoded (`%40`). Group 1 = local part, group 2 = domain.
 static EMAIL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"((?:[A-Za-z0-9]|%[0-9A-Fa-f]{2})(?:[A-Za-z0-9._+\-]|%[0-9A-Fa-f]{2})*)(?:@|%40)([A-Za-z0-9.\-]+\.[A-Za-z]{2,})\b",
+        r"((?:[A-Za-z0-9]|%[0-9A-Fa-f]{2})(?:[A-Za-z0-9._+\-]|%[0-9A-Fa-f]{2})*)(?:@|%40)([A-Za-z0-9.\-]+\.[A-Za-z]{2,})(?-u:\b)",
     )
     .unwrap()
 });
 
 static IPV4: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\b(?:\d{1,3}\.){3}\d{1,3}\b").unwrap());
+    LazyLock::new(|| Regex::new(r"(?-u:\b)(?:\d{1,3}\.){3}\d{1,3}(?-u:\b)").unwrap());
 
 /// IPv6 candidate shape only; [`ipv6_at`] decides. Loose on purpose: `::`
 /// compression rules don't fit a regex, and `Ipv6Addr` parsing gets them right.
@@ -31,12 +31,13 @@ static IPV6: LazyLock<Regex> = LazyLock::new(|| {
         .unwrap()
 });
 
-static MAC: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b").unwrap());
+static MAC: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?-u:\b)(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}(?-u:\b)").unwrap()
+});
 
 /// A dotted name; [`is_internal`] decides whether it is an internal host.
 static DOTTED_NAME: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b[a-z0-9](?:[a-z0-9\-]*[a-z0-9])?(?:\.[a-z0-9\-]+)+").unwrap()
+    Regex::new(r"(?i)(?-u:\b)[a-z0-9](?:[a-z0-9\-]*[a-z0-9])?(?:\.[a-z0-9\-]+)+").unwrap()
 });
 
 const INTERNAL_LABELS: &[&str] = &["local", "internal", "corp"];

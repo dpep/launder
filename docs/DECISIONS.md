@@ -249,3 +249,29 @@ changed; and profiling belongs in a benchmark script, not the shipped surface.
 
 *Reverses if:* users need diagnostics launder can't express through `-n`/`-r`
 (why something *wasn't* scrubbed, say).
+
+## D14 — Word boundaries are ASCII
+
+**Decided**, 2026-12-26.
+
+Every detector regex writes its word boundary as `(?-u:\b)`, never a bare
+`\b`. The regex crate's lazy DFA can't evaluate a Unicode `\b` once the line
+holds a non-ASCII byte, so one `é`, `→`, or emoji anywhere sent every `\b`
+regex on that line to the much slower NFA engines. On Claude Code transcript
+JSONL (CPU seconds, interleaved, best of 2):
+
+| input | Unicode `\b` | ASCII in `secrets.rs` only | ASCII everywhere |
+|---|---|---|---|
+| 48 MB, lines under 2 KB | 2.0 s | 1.6 s | 1.4 s |
+| 20 MB, lines up to 148 KB | 3.1 s | 1.4 s | 0.5 s |
+| 275 MB, lines up to 12 MB | 40 s | 19 s | 6.6 s |
+| one 113 KB line | 68 ms | 30 ms | 13 ms |
+
+Output on all three corpora was byte-identical across the three. The
+difference is next to a non-ASCII letter, which an ASCII `\b` treats as a
+non-word character: `éghp_…` is a token and `ä8.8.8.8ü` an address, where a
+Unicode `\b` saw one long word and scrubbed nothing. `tests/speed.rs` fails if
+one `é` makes a line more than 3× slower.
+
+*Reverses if:* a detector needs to match words in a non-Latin script, where
+the boundary must know which letters are letters.
