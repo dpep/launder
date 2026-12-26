@@ -171,6 +171,7 @@ impl Engine {
         if let Some(split) = detect::split_view(text) {
             detect::secrets::scan(&split, &mut candidates);
         }
+        self.cfg.env.detect(text, &mut candidates);
         detect::secrets::combine(text, &mut candidates);
         // Diagnostic-ID preservation always runs (it only ever keeps text).
         detect::ids::detect(text, &mut candidates);
