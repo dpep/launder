@@ -179,6 +179,22 @@ Aho-Corasick only wins once there are about 16 terms, measured in the same
 pass. Terms come from a handful of `--watch` flags and the environment, well
 under that.
 
+Repeated secrets (D3) are matched by `literal::Exact`, which keys on a
+secret's first 8 bytes behind a bitmap: a start that begins no enrolled secret
+costs one bit test, however many the run has enrolled. Looking up every
+enrolled length at every start instead made the cost per line grow with the
+run. On Claude Code transcript JSONL (loaded machine, CPU seconds,
+`script/bench.sh FILE…`):
+
+| corpus | lookup per length | prefix bitmap |
+|---|---|---|
+| 48 MB, lines under 2 KB | 17.3 s | 2.0 s |
+| 20 MB, lines up to 148 KB | 149 s | 2.9 s |
+| 275 MB, lines up to 12 MB | over 10 min | 38 s |
+
+An Aho-Corasick automaton over the secrets would have to be rebuilt each time
+one is enrolled, which happens thousands of times in a long run.
+
 *Reverses if:* `--watch` reads a file of terms (see the roadmap), which puts
 the count past the crossover.
 
