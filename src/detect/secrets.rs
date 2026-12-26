@@ -413,8 +413,8 @@ fn cookies(line: &str, out: &mut Vec<Candidate>) {
     }
 }
 
-/// Push the secret candidates `line` holds, and its logins. `known` are copies
-/// of secrets already seen. Overlaps are left for [`combine`].
+/// [`scan`], plus `known`: copies of secrets already seen. Overlaps are left
+/// for [`combine`].
 pub fn detect(line: &str, known: Vec<Candidate>, out: &mut Vec<Candidate>) {
     out.extend(known);
     scan(line, out);
@@ -513,7 +513,8 @@ static HOST_TAIL: LazyLock<Regex> = LazyLock::new(|| {
         .unwrap()
 });
 
-fn scan(line: &str, out: &mut Vec<Candidate>) {
+/// Push the secret candidates `line` holds, and its logins.
+pub fn scan(line: &str, out: &mut Vec<Candidate>) {
     cookies(line, out);
     for prefix in PREFIX_TOKENS.iter() {
         for m in prefix.re.find_iter(line) {

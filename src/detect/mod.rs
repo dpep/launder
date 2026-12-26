@@ -38,6 +38,23 @@ pub fn detection_view(line: &str) -> Cow<'_, str> {
     Cow::Owned(String::from_utf8(bytes).expect("ASCII-only rewrite"))
 }
 
+/// `view` with the letter of every `\n`, `\t` and `\r` blanked, however many
+/// backslashes lead it and whatever the line: text quoted twice (`\\n`) or
+/// printed raw (`'ok\nghp_…'`). Only secrets read it, since it would cut
+/// `C:\Users\nick` short. `None` when it would equal `view`.
+pub fn split_view(view: &str) -> Option<String> {
+    let mut bytes = view.as_bytes().to_vec();
+    let mut changed = false;
+    for i in memchr::memchr_iter(b'\\', view.as_bytes()) {
+        if let Some(b'n' | b't' | b'r') = bytes.get(i + 1) {
+            bytes[i + 1] = b' ';
+            changed = true;
+        }
+    }
+    // Only ASCII bytes were rewritten, so UTF-8 validity is unchanged.
+    changed.then(|| String::from_utf8(bytes).expect("ASCII-only rewrite"))
+}
+
 /// A line that opens a JSON object or array. Only there is a backslash known
 /// to start an escape: in plain text it is as likely a Windows path
 /// (`C:\Users\nick`).
