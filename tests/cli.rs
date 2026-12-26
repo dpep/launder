@@ -332,3 +332,31 @@ fn dash_reads_stdin_among_files() {
     assert_eq!(code, 0);
     assert_eq!(out, "mail <EMAIL_1>\nnext <EMAIL_2>\n");
 }
+
+#[test]
+fn a_closed_pipe_ends_the_run_quietly() {
+    let mut child = launder()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // `| head -1`: read one line, then close the pipe while input remains.
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+    let mut stdin = child.stdin.take().unwrap();
+    let writer = thread::spawn(move || {
+        for _ in 0..100_000 {
+            if stdin.write_all(b"mail ops@dpep.io\n").is_err() {
+                break;
+            }
+        }
+    });
+    let mut line = String::new();
+    stdout.read_line(&mut line).unwrap();
+    assert_eq!(line, "mail <EMAIL_1>\n");
+    drop(stdout);
+    writer.join().unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stderr), "");
+    assert_eq!(out.status.code(), Some(0));
+}
