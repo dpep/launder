@@ -16,7 +16,7 @@ not to build (see [DECISIONS](DECISIONS.md)).
 - [x] `-j`, `-J`, `-r`, `--only`/`--except`, `--all-ips`
 - [x] Homebrew tap
 
-### Unreleased — the 2026-11 polish pass
+### 0.2.0 — the 2026-11 polish pass
 
 - [x] `--watch` / `$LAUNDER_WATCH`, `--keep`, `--check`, `--completions`
 - [x] Secrets always on (D1); shape gate for keyed values (D2)
@@ -24,6 +24,13 @@ not to build (see [DECISIONS](DECISIONS.md)).
 - [x] Many leak fixes and new token formats (see [CHANGELOG](../CHANGELOG.md))
 - [x] Output streams through pipes (D11)
 - [x] Output modes reshaped: `-n` preview, `-J` rows per line (D13)
+
+### Unreleased — the 2026-12 pass: JSON and transcripts
+
+- [x] Linear-time repeated-secret matching (D10) and ASCII word boundaries (D14)
+- [x] One owner for overlapping secrets (`secrets::combine`), with a property test
+- [x] Secrets after a JSON string escape; laundered JSON stays valid JSON
+- [x] Quiet exit on a closed pipe
 
 ## Known misses
 

@@ -74,7 +74,7 @@ launder/
     detect/
       mod.rs       ← Candidate/Kind/Action/Label types, precedence/overlap resolution
       paths.rs     ← home/user/tmpdir collapse
-      secrets.rs   ← prefixes, jwt, private keys, logins, keyed values
+      secrets.rs   ← prefixes, jwt, private keys, logins, keyed values; `combine` owns overlapping secrets
       net.rs       ← email, ip (private-keep), host, mac
       ids.rs       ← UUID/SHA recognizers used to PRESERVE diagnostic IDs
       literal.rs   ← case-insensitive term matcher: watchlist, --watch, --keep
