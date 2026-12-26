@@ -297,8 +297,15 @@ static KEYED_HINT: LazyLock<Regex> =
 static COOKIE_HEADER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(?i)(?-u:\b)(?:set-)?cookie\\*["']?\s*:\s*"#).unwrap());
 
-static COOKIE_PAIR: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"([^=;\s]+)=([^;\s]+)").unwrap());
+/// One `name=value` pair (or a bare flag like `HttpOnly`) at the start of the
+/// text. A value holds only RFC 6265 cookie octets, optionally quoted, so it
+/// ends at a quote, `,` or `\` as well as `;` or whitespace.
+static COOKIE_PAIR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"^([^=;,\s"\\]+)(?:=(?:"([^";,\s\\]*)"|([^";,\s\\]*)))?"#).unwrap()
+});
+
+/// The `;` between pairs.
+static COOKIE_SEPARATOR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*;\s*").unwrap());
 
 /// `Set-Cookie` attributes, which carry no secret.
 const COOKIE_ATTRIBUTES: [&str; 5] = ["path", "domain", "expires", "max-age", "samesite"];
@@ -360,39 +367,48 @@ static APP_PASSWORD: LazyLock<Regex> =
 /// Cookie values are opaque session material, so there is no shape gate —
 /// only the length floor, which keeps preferences like `locale=en` readable.
 fn cookies(line: &str, out: &mut Vec<Candidate>) {
-    for m in COOKIE_HEADER.find_iter(line) {
-        // A quoted value ends at its quote; a header runs to the end of the line.
+    let headers: Vec<_> = COOKIE_HEADER.find_iter(line).collect();
+    for (i, m) in headers.iter().enumerate() {
+        // A quoted value ends at its quote; a header at the next one.
         let quoted = line[m.end()..]
             .trim_start_matches('\\')
             .starts_with(['"', '\'']);
-        let (start, end) = if quoted {
+        let (mut at, end) = if quoted {
             value_span(line, m.end())
         } else {
-            (m.end(), line.len())
+            (
+                m.end(),
+                headers.get(i + 1).map_or(line.len(), |n| n.start()),
+            )
         };
-        let header = &line[start..end];
-        for pair in COOKIE_PAIR.captures_iter(header) {
-            let (name, val) = (&pair[1], pair.get(2).unwrap());
-            if val.len() < KEYED_MIN_LEN
-                || is_redaction_marker(val.as_str())
-                || COOKIE_ATTRIBUTES
+        // Pairs run on while `;` joins them.
+        while let Some(pair) = COOKIE_PAIR.captures(&line[at..end]) {
+            let name = &pair[1];
+            if let Some(val) = pair.get(2).or(pair.get(3))
+                && val.len() >= KEYED_MIN_LEN
+                && !is_redaction_marker(val.as_str())
+                && !COOKIE_ATTRIBUTES
                     .iter()
                     .any(|a| name.eq_ignore_ascii_case(a))
             {
-                continue;
+                let start = at + val.start();
+                out.push(Candidate {
+                    start,
+                    end: start + val.len(),
+                    subtype: Some("cookie"),
+                    action: Action::Number {
+                        label: Label::Token,
+                        value: val.as_str().to_string(),
+                    },
+                    rank: 30,
+                    greedy: true,
+                });
             }
-            let start = start + val.start();
-            out.push(Candidate {
-                start,
-                end: start + val.len(),
-                subtype: Some("cookie"),
-                action: Action::Number {
-                    label: Label::Token,
-                    value: val.as_str().to_string(),
-                },
-                rank: 30,
-                greedy: true,
-            });
+            at += pair.get(0).unwrap().end();
+            let Some(sep) = COOKIE_SEPARATOR.find(&line[at..end]) else {
+                break;
+            };
+            at += sep.end();
         }
     }
 }
@@ -765,6 +781,13 @@ fn value_span(line: &str, at: usize) -> (usize, usize) {
     let escapes = rest.bytes().take_while(|&b| b == b'\\').count();
     if let Some(q @ (b'"' | b'\'')) = rest.as_bytes().get(escapes).copied() {
         let body = at + escapes + 1;
+        // The quote closes the string the key sat in (`"Password: ",`).
+        if matches!(
+            line.as_bytes().get(body),
+            None | Some(b',' | b'}' | b']' | b':')
+        ) {
+            return (at, at);
+        }
         if let Some(len) = closing_quote(&line[body..], &rest[..=escapes], q) {
             let len = blanked_escape(&line[body..body + len]).unwrap_or(len);
             return (body + scheme_len(&line[body..body + len]), body + len);
@@ -909,6 +932,20 @@ pub fn private_key(line: &str) -> Option<(usize, usize, bool)> {
         && label_is_private_key(end_label)
     {
         return Some((start, header_end + end_at, false));
+    }
+    // A JSON line is whole: the key ends with its string.
+    if super::is_json_line(line) {
+        let b = rest.as_bytes();
+        let end = (0..b.len())
+            .find(|&i| {
+                b[i] == b'"' && b[..i].iter().rev().take_while(|&&c| c == b'\\').count() % 2 == 0
+            })
+            .unwrap_or(b.len());
+        return Some((start, header_end + end, false));
+    }
+    // A header alone in a string (`"-----BEGIN …-----"`) holds no key.
+    if rest.trim_start_matches('\\').starts_with(['"', '\'']) {
+        return Some((start, header_end, false));
     }
     let body = rest.trim_start_matches(['\\', 'r', 'n', ' ']);
     let escaped = rest.starts_with('\\') && body.len() < rest.len();

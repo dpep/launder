@@ -193,6 +193,8 @@ impl Engine {
             let wanted = c.subtype == Some("watch") || c.kind().is_none_or(|k| self.cfg.enabled(k));
             wanted && !is_kept(c, &kept)
         });
+        let escapes = detect::json_escapes(line);
+        candidates.retain_mut(|c| detect::fit_to_escapes(c, &escapes, text));
         let resolved = resolve(candidates);
         let covered: Vec<(usize, usize)> = resolved.iter().map(|c| (c.start, c.end)).collect();
 
@@ -206,7 +208,7 @@ impl Engine {
         // Phase B: standalone usernames, over regions nothing else claimed.
         if self.cfg.enabled(Kind::User) {
             let mut bare = self.detect_bare_users(&lower, &covered);
-            bare.retain(|c| !is_kept(c, &kept));
+            bare.retain_mut(|c| !is_kept(c, &kept) && detect::fit_to_escapes(c, &escapes, text));
             for c in resolve(bare) {
                 findings.extend(self.assign(line, &c));
             }
