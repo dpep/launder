@@ -6,6 +6,13 @@ exit codes — is the public API.
 Entries from 0.1.0 to 0.1.5 are reconstructed from tags and commit messages, so
 they summarise what shipped rather than every commit.
 
+## Unreleased
+
+### Fixed
+- A URL or `curl -u` login that names a credential (`x-access-token`,
+  `api-token`) no longer takes the rest of the line with its password:
+  `https://x-access-token:…@github.com/dpep/x` keeps `@github.com/dpep/x`.
+
 ## 0.2.0 — 2026-11-22
 
 ### Changed (breaking)

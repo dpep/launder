@@ -884,6 +884,30 @@ fn url_password_runs_to_the_last_at_before_the_host() {
 }
 
 #[test]
+fn url_login_naming_a_credential_is_not_a_key() {
+    // `token` in the login is not a `token:` key whose value runs on past the
+    // `@`: the host and path stay.
+    check(&[
+        (
+            concat!(
+                "https://x-access-token:Zq8vN2kL",
+                "p4RxQm7T@github.com/dpep/x"
+            ),
+            "https://x-access-token:<PASSWORD_1>@github.com/dpep/x",
+        ),
+        (
+            concat!("curl -u api-token:Zq8vN2kL", "p4RxQm7T https://dpep.io/x"),
+            "curl -u <USER_1>:<PASSWORD_1> https://dpep.io/x",
+        ),
+        // Outside a URL, the same text is still a key.
+        (
+            concat!("x-access-token: Zq8vN2kL", "p4RxQm7T"),
+            "x-access-token: <SECRET_1>",
+        ),
+    ]);
+}
+
+#[test]
 fn url_passwords_are_numbered_per_value() {
     check(&[(
         concat!(

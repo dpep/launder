@@ -504,6 +504,9 @@ fn scan(line: &str, out: &mut Vec<Candidate>) {
         });
     }
 
+    // A login that names a credential (`x-access-token`) is not a key: its
+    // value would run on past the `@` and take the host with it.
+    let mut logins = Vec::new();
     for (re, subtype) in [
         (&*URL_CREDENTIAL, "url_credential"),
         (&*CURL_USER, "curl_user"),
@@ -514,6 +517,7 @@ fn scan(line: &str, out: &mut Vec<Candidate>) {
                     .map(|m: regex::Match| (m.start(), m.end()))
                     .unwrap()
             };
+            logins.push(span(1));
             login(line, span(1), subtype, out);
             userinfo_password(line, span(2), subtype, out);
         }
@@ -550,6 +554,10 @@ fn scan(line: &str, out: &mut Vec<Candidate>) {
         return;
     }
     for caps in KEYED_VALUE.captures_iter(line) {
+        let key = caps.get(1).unwrap();
+        if logins.contains(&(key.start(), key.end())) {
+            continue;
+        }
         let span = value_span(line, caps.get(0).unwrap().end());
         keyed(line, &caps[1], &caps[2], &caps[3], span, out);
     }
