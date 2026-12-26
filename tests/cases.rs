@@ -86,6 +86,63 @@ fn token_after_ansi_escape_is_redacted() {
     ]);
 }
 
+/// In a JSON string a whitespace escape (`\n`, `\t`) glues its letter to the
+/// next word; the token after it is still found, and a value ends there.
+#[test]
+fn token_after_json_escape_is_redacted() {
+    check(&[
+        (
+            concat!(r#"{"out":"ok\nghp_Q7m2Xk9L"#, r#"p4Rz8Wv1Tn","z":1}"#),
+            r#"{"out":"ok\n<TOKEN_1>","z":1}"#,
+        ),
+        (
+            concat!(r#"{"out":"x\tAKIA"#, r#"ABCDEFGHIJKLMNOP y"}"#),
+            r#"{"out":"x\t<TOKEN_1> y"}"#,
+        ),
+        (
+            concat!(
+                r#"{"out":"x\r\neyJhbGciOiJIUzI1NiJ9"#,
+                r#".eyJzdWIiOiIxIn0.c2lnbmF0dXJl"}"#
+            ),
+            r#"{"out":"x\r\n<JWT_1>"}"#,
+        ),
+        (
+            concat!(
+                r#"{"out":"\u001b[31mghp_Q7m2Xk9L"#,
+                r#"p4Rz8Wv1Tn\u001b[0m"}"#
+            ),
+            r#"{"out":"\u001b[31m<TOKEN_1>\u001b[0m"}"#,
+        ),
+        (r#"{"out":"x\n8.8.8.8"}"#, r#"{"out":"x\n<IP_1>"}"#),
+        (r#"{"k":"x\nops@dpep.io"}"#, r#"{"k":"x\n<EMAIL_1>"}"#),
+        // A value stops at the escape, quoted or not.
+        (
+            r#"{"out":"password=hunter2hunter2\nnext"}"#,
+            r#"{"out":"password=<PASSWORD_1>\nnext"}"#,
+        ),
+        (
+            r#"{"password":"hunter2hunter2\nnext"}"#,
+            r#"{"password":"<PASSWORD_1>\nnext"}"#,
+        ),
+        // An escaped backslash escapes nothing after it.
+        (
+            concat!(r#"{"out":"a\\\nghp_Q7m2Xk9L"#, r#"p4Rz8Wv1Tn"}"#),
+            r#"{"out":"a\\\n<TOKEN_1>"}"#,
+        ),
+        (
+            r#"{"p":"C:\\Users\\nick\\tmp","re":"\\bfoo\\n"}"#,
+            r#"{"p":"C:\\Users\\nick\\tmp","re":"\\bfoo\\n"}"#,
+        ),
+        // Outside JSON a backslash is as likely a Windows path.
+        (r"C:\Users\nick\tmp\new.txt", r"~\tmp\new.txt"),
+        (r"[INFO] C:\Users\nick done", r"[INFO] ~ done"),
+        (
+            r#"msg="a\nb" path=C:\new\tmp"#,
+            r#"msg="a\nb" path=C:\new\tmp"#,
+        ),
+    ]);
+}
+
 #[test]
 fn quoted_keys_are_redacted() {
     check(&[

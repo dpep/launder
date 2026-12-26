@@ -17,15 +17,36 @@ pub mod secrets;
 
 /// The line as detectors see it: ANSI CSI sequences (`\e[31m`) blanked to
 /// spaces, since the final letter would otherwise defeat a `\b` on the token
-/// after it. Same byte length, so spans still index the original line.
+/// after it. On a JSON line, so are the letters of string escapes that stand
+/// for whitespace or control characters (`\n`, `\t`, `\u001b[31m`), keeping
+/// the backslash so a value can tell where it ends. Same byte length, so spans
+/// still index the original line.
 pub fn detection_view(line: &str) -> Cow<'_, str> {
-    if !line.contains('\x1b') {
+    let ansi = line.contains('\x1b');
+    let escapes = line.contains('\\') && is_json_line(line);
+    if !ansi && !escapes {
         return Cow::Borrowed(line);
     }
     let mut bytes = line.as_bytes().to_vec();
-    blank_ansi(&mut bytes);
+    if ansi {
+        blank_ansi(&mut bytes);
+    }
+    if escapes {
+        blank_escapes(&mut bytes);
+    }
     // Only ASCII bytes were rewritten, so UTF-8 validity is unchanged.
     Cow::Owned(String::from_utf8(bytes).expect("ASCII-only rewrite"))
+}
+
+/// A line that opens a JSON object or array. Only there is a backslash known
+/// to start an escape: in plain text it is as likely a Windows path
+/// (`C:\Users\nick`).
+fn is_json_line(line: &str) -> bool {
+    let line = line.trim_start();
+    line.starts_with('{')
+        || line
+            .strip_prefix('[')
+            .is_some_and(|rest| rest.trim_start().starts_with(['{', '[', '"', ']']))
 }
 
 fn blank_ansi(bytes: &mut [u8]) {
@@ -50,6 +71,46 @@ fn csi_end(bytes: &[u8], mut at: usize) -> usize {
         at += 1;
     }
     at
+}
+
+/// Blank what follows the backslash of each whitespace or control escape.
+/// Only an odd run of backslashes escapes the letter after it: `\\n` is an
+/// escaped backslash and a plain `n`.
+fn blank_escapes(bytes: &mut [u8]) {
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] != b'\\' {
+            i += 1;
+            continue;
+        }
+        let run = bytes[i..].iter().take_while(|&&b| b == b'\\').count();
+        i += run;
+        if run % 2 == 0 {
+            continue;
+        }
+        let mut end = match bytes.get(i) {
+            Some(b'n' | b't' | b'r' | b'b' | b'f') => i + 1,
+            Some(b'u') if is_control_escape(&bytes[i..]) => i + 5,
+            _ => continue,
+        };
+        if bytes[i..end].eq_ignore_ascii_case(b"u001b") && bytes.get(end) == Some(&b'[') {
+            end = csi_end(bytes, end + 1);
+        }
+        bytes[i..end].fill(b' ');
+        i = end;
+    }
+}
+
+/// `uXXXX` naming a control character, which separates words as `\n` does.
+/// Any other is a character of the text, so a word runs on through it.
+fn is_control_escape(s: &[u8]) -> bool {
+    let Some(hex) = s.get(1..5).filter(|h| h.iter().all(u8::is_ascii_hexdigit)) else {
+        return false;
+    };
+    let code = hex
+        .iter()
+        .fold(0, |n, &b| n * 16 + (b as char).to_digit(16).unwrap_or(0));
+    code < 0x20 || (0x7f..0xa0).contains(&code)
 }
 
 /// A detected region of a line and what to do with it.

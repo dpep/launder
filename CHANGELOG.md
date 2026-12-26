@@ -30,6 +30,9 @@ they summarise what shipped rather than every commit.
   keeps the URL's host.
 - A `curl -u user:pass` password inside an escaped JSON string keeps the
   backslash of the `\"` after it.
+- In a JSON line, a secret, address or IP right after a string escape
+  (`"ok\nghp_…"`, `\t`, `\u001b[31m`) is caught, and a value under a
+  credential key stops at the escape instead of taking the text after it.
 
 ## 0.2.0 — 2026-11-22
 
