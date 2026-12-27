@@ -6,6 +6,13 @@ exit codes — is the public API.
 Entries from 0.1.0 to 0.1.5 are reconstructed from tags and commit messages, so
 they summarise what shipped rather than every commit.
 
+## Unreleased
+
+### Fixed
+- An `Authorization` header whose value is already a placeholder keeps its
+  scheme: `Authorization: Bearer <TOKEN>` no longer becomes
+  `Authorization: <TOKEN_1> <TOKEN>`.
+
 ## 0.3.2 — 2026-12-26
 
 ### Fixed
