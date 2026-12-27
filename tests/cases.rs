@@ -2668,9 +2668,13 @@ fn laundered_output_launders_to_itself() {
         "curl -u alice:s3cr3tPassw0rd99 https://h\n",
         "t ghp_Q7m2Xk9L",
         "p4Rz8Wv1TnAbCdEf0123456789\n",
-        "u https://x-access-token:<PASSWORD>@github.com/dpep/x"
+        "u https://x-access-token:<PASSWORD>@github.com/dpep/x\n",
+        "Authorization: Bearer s3cr3tT0kenValue99\n",
+        "curl -H 'Proxy-Authorization: Basic <SECRET>'"
     );
     let once = clean(input);
     assert_eq!(clean(&once), once);
-    assert!(once.ends_with("u https://x-access-token:<PASSWORD>@github.com/dpep/x"));
+    assert!(once.contains("u https://x-access-token:<PASSWORD>@github.com/dpep/x\n"));
+    assert!(once.contains("Authorization: Bearer <TOKEN_"), "{once}");
+    assert!(once.ends_with("curl -H 'Proxy-Authorization: Basic <SECRET>'"));
 }

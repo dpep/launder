@@ -612,6 +612,14 @@ pub fn scan(line: &str, out: &mut Vec<Candidate>) {
 
     for caps in AUTH_HEADER.captures_iter(line) {
         let tok = caps.get(1).unwrap();
+        // A scheme alone (`Bearer <TOKEN>`, the value already a placeholder)
+        // is no credential: the optional scheme let the match settle on it.
+        if ["bearer", "basic", "token"]
+            .iter()
+            .any(|w| tok.as_str().eq_ignore_ascii_case(w))
+        {
+            continue;
+        }
         out.push(Candidate {
             start: tok.start(),
             end: tok.end(),
