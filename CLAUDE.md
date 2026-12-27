@@ -112,6 +112,8 @@ Before committing: `cargo fmt && cargo clippy --all-targets -- -D warnings && ca
   lives in `tests/cli.rs`.
 - Use generic, non-identifying test data (`dpep`, `alice`, `ops@dpep.io`) — this
   is a public repo, and the sample `dpep` is fine as a stand-in.
+- A secret fixture that must be scrubbed can't contain `fake`, `example` or
+  `dummy` in one case: those mark a secret as made up, and it is kept.
 - The "no raw secret in any mode" invariant has a dedicated test
   (`secrets_never_expose_original_even_with_flag`). Never weaken it.
 - README examples are real output. When behavior changes, re-run them with a

@@ -71,6 +71,8 @@ The bias is lopsided on purpose. Over-scrubbing a trace makes it useless, so pat
 
 A leaked credential is the worst outcome, so secrets lean the other way: if it's under a credential word, it goes.
 
+The one exception is a secret marked as made up. A value holding `fake`, `example` or `dummy`, all in one case (`FAKE`, `fake`, `Fake`), is kept, so docs and tests can show a token in full: `ghp_FAKE0123…`, AWS's own `AKIAIOSFODNN7EXAMPLE`, `password=dummy-pass`. Mixed case (`fAkE`) doesn't count, since a random token can contain it by chance; a domain (`example.com`) isn't a marker; and a value from your environment is scrubbed whatever it says.
+
 ## What it won't catch
 
 launder is structural: it matches shapes, prefixes, and key words. It does not understand prose. It misses:

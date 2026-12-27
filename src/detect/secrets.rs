@@ -443,7 +443,30 @@ pub fn combine(line: &str, candidates: &mut Vec<Candidate>) {
             }
         }
     }
-    candidates.extend(runs.into_iter().map(|run| merge(line, run)));
+    for run in runs {
+        // A value from the environment is held, so real, whatever it says.
+        let held = run.iter().any(|c| c.subtype == Some("env"));
+        let c = merge(line, run);
+        if held || !is_marked_fake(&line[c.start..c.end]) {
+            candidates.push(c);
+        }
+    }
+}
+
+/// A secret its author marked as made up, for docs and tests: it holds
+/// `fake`, `example` or `dummy` in one case (`FAKE`, `fake`, `Fake`).
+/// Mixed case doesn't count, so a random token rarely carries one by chance;
+/// none of the words is hex. A domain (`example.com`) is not a marker.
+pub fn is_marked_fake(s: &str) -> bool {
+    ["fake", "example", "dummy"].iter().any(|w| {
+        let capital = format!("{}{}", w[..1].to_uppercase(), &w[1..]);
+        [w.to_string(), w.to_uppercase(), capital]
+            .iter()
+            .any(|form| {
+                s.match_indices(form.as_str())
+                    .any(|(i, m)| s.as_bytes().get(i + m.len()) != Some(&b'.'))
+            })
+    })
 }
 
 /// One span for an overlapping run (sorted by start), labeled by its
