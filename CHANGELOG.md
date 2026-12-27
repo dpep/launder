@@ -6,6 +6,13 @@ exit codes — is the public API.
 Entries from 0.1.0 to 0.1.5 are reconstructed from tags and commit messages, so
 they summarise what shipped rather than every commit.
 
+## Unreleased
+
+### Fixed
+- Laundered text launders to itself: a placeholder in a URL or `curl -u`
+  login (`https://x-access-token:<PASSWORD>@github.com/dpep/x`) is no longer
+  scrubbed again as a password, numbered or not.
+
 ## 0.3.1 — 2026-12-26
 
 ### Added

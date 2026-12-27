@@ -447,7 +447,9 @@ pub fn combine(line: &str, candidates: &mut Vec<Candidate>) {
         // A value from the environment is held, so real, whatever it says.
         let held = run.iter().any(|c| c.subtype == Some("env"));
         let c = merge(line, run);
-        if held || !is_marked_fake(&line[c.start..c.end]) {
+        let text = &line[c.start..c.end];
+        // A placeholder, launder's own included, is already scrubbed.
+        if held || !(is_marked_fake(text) || is_redaction_marker(text)) {
             candidates.push(c);
         }
     }

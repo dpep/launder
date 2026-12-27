@@ -2660,3 +2660,17 @@ fn a_marker_is_a_word_in_one_case_and_not_a_domain() {
         assert!(!is_marked_fake(scrubbed), "{scrubbed}");
     }
 }
+
+#[test]
+fn laundered_output_launders_to_itself() {
+    let input = concat!(
+        "https://x-access-token:s3cr3tPassw0rd99@github.com/dpep/x\n",
+        "curl -u alice:s3cr3tPassw0rd99 https://h\n",
+        "t ghp_Q7m2Xk9L",
+        "p4Rz8Wv1TnAbCdEf0123456789\n",
+        "u https://x-access-token:<PASSWORD>@github.com/dpep/x"
+    );
+    let once = clean(input);
+    assert_eq!(clean(&once), once);
+    assert!(once.ends_with("u https://x-access-token:<PASSWORD>@github.com/dpep/x"));
+}
