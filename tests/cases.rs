@@ -1538,22 +1538,22 @@ fn aws_secret_beside_its_access_key_id_is_redacted() {
     check(&[
         (
             concat!(
-                "AKIAIOSFODNN7EXAMPLE,wJalrXUtnFEMI/K7MDENG/",
-                "bPxRfiCYEXAMPLEKEY"
+                "AKIAIOSFODNN7ABCDEFG,wJalrXUtnFEMI/K7MDENG/",
+                "bPxRfiCYABCDEFGKEY"
             ),
             "<TOKEN_1>,<SECRET_1>",
         ),
         (
             concat!(
-                "zedd,,ASIAIOSFODNN7EXAMPLE,wJalrXUtnFEMI/K7MDENG/",
-                "bPxRfiCYEXAMPLEKEY"
+                "zedd,,ASIAIOSFODNN7ABCDEFG,wJalrXUtnFEMI/K7MDENG/",
+                "bPxRfiCYABCDEFGKEY"
             ),
             "zedd,,<TOKEN_1>,<SECRET_1>",
         ),
         // A git SHA is hex, never an AWS secret.
         (
             concat!(
-                "AKIAIOSFODNN7EXAMPLE at 95f2a31c4e8b2d1f0a9e",
+                "AKIAIOSFODNN7ABCDEFG at 95f2a31c4e8b2d1f0a9e",
                 "8d7c6b5a4f3e2d1c0b9a"
             ),
             "<TOKEN_1> at 95f2a31c4e8b2d1f0a9e8d7c6b5a4f3e2d1c0b9a",
@@ -2266,7 +2266,7 @@ fn a_secret_that_starts_like_a_reference_is_redacted() {
         (
             concat!(
                 "aws_secret_access_key = /K7MDENGbPxRfiCYw",
-                "JalrXUtnFEMIEXAMPLEKEY"
+                "JalrXUtnFEMIABCDEFGKEY"
             ),
             "aws_secret_access_key = <SECRET_1>",
         ),
@@ -2362,7 +2362,7 @@ fn a_keyed_token_keeps_its_number_and_the_text_after_it() {
             "password=<TOKEN_1>",
         ),
         (
-            concat!("api_key=AKIAIOSFODNN7EXA", "MPLE:wJalrXU"),
+            concat!("api_key=AKIAIOSFODNN7ABC", "DEFG:wJalrXU"),
             "api_key=<TOKEN_1>",
         ),
         (
@@ -2598,5 +2598,65 @@ fn env_values_never_reach_any_output() {
             }
             assert!(out.contains("<GITHUB_TOKEN>"), "{format:?}:\n{out}");
         }
+    }
+}
+
+#[test]
+fn a_secret_marked_fake_is_kept() {
+    check(&[
+        (
+            concat!("t ghp_FAKE", "0123456789abcdefABCDEF0123456789ab"),
+            concat!("t ghp_FAKE", "0123456789abcdefABCDEF0123456789ab"),
+        ),
+        (
+            concat!("t ghp_Fake", "0123456789abcdefABCDEF0123456789ab"),
+            concat!("t ghp_Fake", "0123456789abcdefABCDEF0123456789ab"),
+        ),
+        (
+            concat!("k AKIAIOSFODNN7", "EXAMPLE"),
+            concat!("k AKIAIOSFODNN7", "EXAMPLE"),
+        ),
+        ("password=dummy-pass-123", "password=dummy-pass-123"),
+        (
+            "api_key: \"my_fake_api_key_000\"",
+            "api_key: \"my_fake_api_key_000\"",
+        ),
+        // Mixed case is chance, not a marker.
+        (
+            concat!("t ghp_fAkE", "0123456789abcdefABCDEF0123456789ab"),
+            "t <TOKEN_1>",
+        ),
+        ("password=hunter2hunter2", "password=<PASSWORD_1>"),
+    ]);
+}
+
+#[test]
+fn an_environment_value_is_scrubbed_even_when_marked_fake() {
+    let cfg = Config {
+        env: launder::detect::env::EnvSecrets::from_vars([(
+            "DEMO_TOKEN".to_string(),
+            "fake0123456789abcdef0123456789abcdef".to_string(),
+        )]),
+        ..Config::default()
+    };
+    let (out, _) = launder(cfg, "v fake0123456789abcdef0123456789abcdef");
+    assert_eq!(out, "v <DEMO_TOKEN>");
+}
+
+#[test]
+fn a_marker_is_a_word_in_one_case_and_not_a_domain() {
+    use launder::detect::secrets::is_marked_fake;
+    for kept in [
+        "FAKE",
+        "fake",
+        "Fake",
+        "my-dummy-key",
+        "EXAMPLEKEY",
+        "Example",
+    ] {
+        assert!(is_marked_fake(kept), "{kept}");
+    }
+    for scrubbed in ["fAkE", "dUMMY", "api.example.com", "Example.org", "f4k3"] {
+        assert!(!is_marked_fake(scrubbed), "{scrubbed}");
     }
 }

@@ -6,6 +6,15 @@ exit codes — is the public API.
 Entries from 0.1.0 to 0.1.5 are reconstructed from tags and commit messages, so
 they summarise what shipped rather than every commit.
 
+## Unreleased
+
+### Added
+- A secret marked as made up is kept, so docs and tests can show one in
+  full: a value holding `fake`, `example` or `dummy` in one case (`FAKE`,
+  `fake`, `Fake`), such as `ghp_FAKE0123…` or AWS's `AKIAIOSFODNN7EXAMPLE`.
+  Mixed case and domains (`example.com`) don't count, and a value from the
+  environment is always scrubbed.
+
 ## 0.3.0 — 2026-12-26
 
 ### Added
