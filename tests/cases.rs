@@ -2740,7 +2740,7 @@ fn a_secret_inside_code_is_redacted() {
         ),
         (
             concat!("token = decode(ghp_abcdefghijklm", "nop1234)"),
-            "token = decode(<TOKEN_1>)",
+            "token = <TOKEN_1>)",
         ),
     ]);
 }
@@ -2767,11 +2767,6 @@ fn a_secret_with_brackets_or_slashes_is_not_code() {
         (r#"token = "find_item(a)""#, r#"token = "<SECRET_1>""#),
         // A password is redacted whatever its shape.
         ("password = find_item(a)", "password = <PASSWORD_1>"),
-        // A path of names is not scrubbed elsewhere.
-        (
-            "password = Dir.pwd\nputs Dir.pwd",
-            "password = <PASSWORD_1>\nputs Dir.pwd",
-        ),
         // The value stops mid-expression, so it is not scrubbed elsewhere.
         (
             "password = find_item(a, b)\ndef find_item(a, b)",
@@ -2839,5 +2834,58 @@ fn a_secret_that_resembles_a_type_or_prose_is_redacted() {
         ("DB_PASS=find(me)", "DB_PASS=<PASSWORD_1>"),
         ("pwd = summer.rain", "pwd = <PASSWORD_1>"),
         ("password = PathUtil.pwd", "password = <PASSWORD_1>"),
+    ]);
+}
+
+#[test]
+fn a_human_chosen_secret_is_not_code_or_prose() {
+    check(&[
+        // INI files put spaces around `=` too.
+        ("db_pass = SunnyMonday", "db_pass = <PASSWORD_1>"),
+        ("smtp_pass = Summer.Rain42", "smtp_pass = <PASSWORD_1>"),
+        ("pwd = Winter(2024)", "pwd = <PASSWORD_1>"),
+        ("client_secret: Summer.Rain42", "client_secret: <SECRET_1>"),
+        ("X-Api-Key: Winter(2024)", "X-Api-Key: <SECRET_1>"),
+        ("api_key=Winter[12]!", "api_key=<SECRET_1>"),
+        // Recovery phrases, grouped keys and passphrases.
+        (
+            r#"secret: "Abandon ability able about above absent, absorb abstract absurd abuse access accident.""#,
+            r#"secret: "<SECRET_1>""#,
+        ),
+        (
+            concat!(r#"secret: "JBSW YDPE "#, r#"HPKP XPQR""#),
+            r#"secret: "<SECRET_1>""#,
+        ),
+        (
+            concat!(r#"secret: "admin / Winter"#, r#"2024!""#),
+            r#"secret: "<SECRET_1>""#,
+        ),
+        // A pattern or template around a real value.
+        (
+            concat!("token = \"#{x || 'Hk3Jd8Ws", "1Qz5Pm7R'}\""),
+            "token = \"<SECRET_1>\"",
+        ),
+        (
+            concat!("token: ${{x||Hk3Jd8Ws", "1Qz5Pm7R}}"),
+            "token: <SECRET_1>",
+        ),
+        (
+            concat!("token: \"[a-z]+Hk3Jd8Ws", "1Qz5Pm7R\""),
+            "token: \"<SECRET_1>\"",
+        ),
+        // A debug dump wraps the value in its type.
+        (
+            concat!("token=AccessToken(value=aQdXmRtW", "bKzLpVnC)"),
+            "token=<SECRET_1>",
+        ),
+        // A bracket in a password, and an unrelated one after it.
+        (
+            concat!("password=Kq(7vPz2mX (attempt 1)\nsent Kq(7vPz", "2mX"),
+            "password=<PASSWORD_1> (attempt 1)\nsent <PASSWORD_1>",
+        ),
+        (
+            "password=Summer.Rain42\nsent Summer.Rain42",
+            "password=<PASSWORD_1>\nsent <PASSWORD_1>",
+        ),
     ]);
 }

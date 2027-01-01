@@ -47,8 +47,10 @@ Django's `SECRET_KEY` holds them: every word must read as a name or a number,
 and the brackets must nest. The cost is an unquoted, symbol-heavy secret that
 happens to pass: about 2% of random 16-character ones, and under 0.1% of
 alphanumeric ones. A quoted value is never read as code, but a template, a
-regexp or a sentence is kept. All-lowercase words with no punctuation are not a
-sentence, since a recovery phrase looks the same.
+regexp or a sentence is kept. A sentence needs a
+small word (`is`, `de`, `for`), which recovery phrases and grouped keys lack.
+Two plain words joined by a dot (`token=Summer.Rain`) read as `Foo.bar` and are
+kept; with digits after them they are scrubbed.
 
 A password word (`password`, `passwd`, `passphrase`) skips the gate. Its value
 is scrubbed whatever it is, unless it is an obvious placeholder (empty,

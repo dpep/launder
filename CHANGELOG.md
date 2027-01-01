@@ -13,7 +13,7 @@ they summarise what shipped rather than every commit.
   (`left_token = left_ref_bracket(node, tokens)`), a path of names
   (`token = Token::STRING`), a type (`token: Option<String>`), a symbol, a
   regexp, a heredoc opener, or a template (`${{ secrets.X }}`). So is a quoted
-  sentence of three or more words. An unquoted secret made only of words and
+  sentence. An unquoted secret made only of words and
   brackets (`token=correct_horse(1`) is now kept too; quote it to have it
   scrubbed.
 - Code assigned to a `pwd` or `…_pass` variable is kept: `pwd = Dir.pwd`.
