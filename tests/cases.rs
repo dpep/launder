@@ -2889,3 +2889,22 @@ fn a_human_chosen_secret_is_not_code_or_prose() {
         ),
     ]);
 }
+
+#[test]
+fn rust_paths_after_a_credential_word_are_not_secrets() {
+    check_unchanged(&[
+        "use crate::token::{Tokens, TokenIterWithContext};",
+        "use session::{SessionManager, local::LocalSession};",
+        "/// See [`session::list_rights`] for the command.",
+        "/// Any `token::WithoutRuntime`, by name.",
+        "let token = input.parse::<Token![struct]>()?;",
+    ]);
+    check(&[
+        (concat!("token::{Zq8vN2kL", "p4RxQm7T}"), "token:<SECRET_1>"),
+        (concat!("token::aQdXmRtW", "bKzLpVnC`"), "token:<SECRET_1>"),
+        (
+            concat!("token = input.parse::<Zq8vN2kL", "p4RxQm7T>()"),
+            "token = <SECRET_1>",
+        ),
+    ]);
+}
