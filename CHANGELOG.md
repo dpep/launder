@@ -6,6 +6,18 @@ exit codes — is the public API.
 Entries from 0.1.0 to 0.1.5 are reconstructed from tags and commit messages, so
 they summarise what shipped rather than every commit.
 
+## Unreleased
+
+### Fixed
+- Source code under a token, secret or key word is kept: a call or index
+  (`left_token = left_ref_bracket(node, tokens)`), a path of names
+  (`token = Token::STRING`), a symbol, or a regexp literal. An unquoted secret
+  made only of words and brackets (`token=correct_horse(1`) is now kept too;
+  quote it to have it scrubbed.
+- A secret quoted inside a call is scrubbed: `token = decode("…")`.
+- A piece of code found under a password word (`pwd = Dir.pwd`) is scrubbed
+  there only, not everywhere it appears.
+
 ## 0.3.3 — 2026-12-26
 
 ### Fixed

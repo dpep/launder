@@ -2678,3 +2678,104 @@ fn laundered_output_launders_to_itself() {
     assert!(once.contains("Authorization: Bearer <TOKEN_"), "{once}");
     assert!(once.ends_with("curl -H 'Proxy-Authorization: Basic <SECRET>'"));
 }
+
+/// Lines that hold no secret: each comes back as is.
+fn check_unchanged(rows: &[&str]) {
+    for row in rows {
+        assert_eq!(clean(row), *row);
+    }
+}
+
+#[test]
+fn code_under_a_token_key_is_not_a_secret() {
+    check_unchanged(&[
+        "left_token = left_ref_bracket(node, tokens)",
+        "left_token = left_ref_bracket(node, tokens)\ndef left_ref_bracket(node, tokens)",
+        "token = find_item(a)",
+        "token = SecureRandom.hex(16)",
+        "token = items[index_a]",
+        "token = @lexer.next_token!(1)",
+        "let token = self.tokens[self.pos + 1];",
+        "const token = document.getElementById(id)",
+        "token = base64_decode(value)",
+        // A path of names, with no call.
+        "token = Token::STRING",
+        "token = this.currentToken;",
+        "token = lexer&.peekToken",
+        "BEGIN_TOKEN = :tSTRING_BEG",
+        "signature = [scope(node), node.method_name, arguments].join",
+        "cached_signature = [project_index, computed]",
+        // A literal argument that is a name, a URL or prose.
+        r#"token = request.headers["X-Auth-Token"]"#,
+        r#"token = client.post("https://auth.dpep.io/oauth/token")"#,
+        r#"token = parser.expect("closing bracket 1")"#,
+        // Regexp literals.
+        "CONTENT_TOKEN = %r{[A-Za-z]+/[A-Za-z]+|all}.freeze",
+        "TOKEN = /[A-Za-z]+[0-9]+/.freeze",
+        "const TOKEN = /^[a-z]+[0-9]*$/gi;",
+    ]);
+}
+
+#[test]
+fn a_secret_inside_code_is_redacted() {
+    check(&[
+        (
+            concat!(r#"token = decode("Hk3Jd8Ws"#, r#"1Qz5Pm7R")"#),
+            r#"token = decode("<SECRET_1>")"#,
+        ),
+        (
+            concat!(
+                r#"token = Vault.decode(env, "Hk3Jd8Ws"#,
+                r#"1Qz5Pm7R", 'x')"#
+            ),
+            r#"token = Vault.decode(env, "<SECRET_1>", 'x')"#,
+        ),
+        (
+            concat!(r#"{"src":"token = decode(\"Hk3Jd8Ws"#, r#"1Qz5Pm7R\")"}"#),
+            r#"{"src":"token = decode(\"<SECRET_1>\")"}"#,
+        ),
+        (
+            concat!("token = decode(Hk3Jd8Ws", "1Qz5Pm7R)"),
+            "token = <SECRET_1>",
+        ),
+        (
+            concat!("token = decode(ghp_abcdefghijklm", "nop1234)"),
+            "token = decode(<TOKEN_1>)",
+        ),
+    ]);
+}
+
+#[test]
+fn a_secret_with_brackets_or_slashes_is_not_code() {
+    check(&[
+        // Django's SECRET_KEY alphabet.
+        (
+            concat!("SECRET_KEY=kfz(3k$8n^2w", "q-v7)h@x1m"),
+            "SECRET_KEY=<SECRET_1>",
+        ),
+        (
+            concat!("SECRET_KEY=kfz(3k8n2w", "qv7\nsent kfz(3k8n2w", "qv7"),
+            "SECRET_KEY=<SECRET_1>\nsent <SECRET_1>",
+        ),
+        (
+            concat!("api_key=/Zq8vN2kLp4", "RxQm7/TzY3"),
+            "api_key=<SECRET_1>",
+        ),
+        // Brackets that don't nest are not code.
+        (concat!("token=Uk[LAq(wm", "]ciIKm"), "token=<SECRET_1>"),
+        // A quoted value is a string, whatever it looks like.
+        (r#"token = "find_item(a)""#, r#"token = "<SECRET_1>""#),
+        // A password is redacted whatever its shape.
+        ("password = find_item(a)", "password = <PASSWORD_1>"),
+        // A path of names is not scrubbed elsewhere.
+        (
+            "pwd = Dir.pwd\nputs Dir.pwd",
+            "pwd = <PASSWORD_1>\nputs Dir.pwd",
+        ),
+        // The value stops mid-expression, so it is not scrubbed elsewhere.
+        (
+            "password = find_item(a, b)\ndef find_item(a, b)",
+            "password = <PASSWORD_1>, b)\ndef find_item(a, b)",
+        ),
+    ]);
+}

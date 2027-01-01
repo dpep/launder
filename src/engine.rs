@@ -259,7 +259,10 @@ impl Engine {
             Action::FixedSecret(text) => text.to_string(),
             Action::Keep => return None,
         };
-        if kind.is_secret() {
+        // Spreading a piece of code would hide a method's name everywhere.
+        let code =
+            c.subtype == Some("keyed") && detect::secrets::is_code_piece(line, c.start, c.end);
+        if kind.is_secret() && !code {
             self.enroll_secret(&original, c);
         }
         Some(Finding {

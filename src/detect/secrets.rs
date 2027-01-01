@@ -767,6 +767,15 @@ fn keyed(
     if is_placeholder_value(text) || is_shell_cwd(key, text) {
         return;
     }
+    if gated && !is_quoted(line, start) {
+        if REGEXP_LITERAL.is_match(text) {
+            return;
+        }
+        if is_expression(text) {
+            literal_arguments(line, start, out);
+            return;
+        }
+    }
     if gated
         && (text.chars().count() < KEYED_MIN_LEN
             || (is_identifier_shaped(text) && !is_random_letters(text)))
@@ -791,6 +800,164 @@ fn keyed(
         rank: 20,
         greedy: true,
     });
+}
+
+/// A regexp literal: `%r{…}`, or `/…/` holding a metacharacter base64 lacks,
+/// with flags or a method call after it.
+static REGEXP_LITERAL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?:%r[{(\[]|/[^/]*[\[\](){}\\^$*?|][^/]*/[a-z]*(?:\.[a-z_]+)*$)").unwrap()
+});
+
+/// A variable, or a path of names to one: `foo`, `@a.b`, `Foo::BAR`, `a&.b`.
+static NAME_PATH: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^@{0,2}[A-Za-z_][A-Za-z0-9_]*[!?]?(?:(?:&?\.|\?\.|::|->)[A-Za-z_][A-Za-z0-9_]*[!?]?)*",
+    )
+    .unwrap()
+});
+
+/// Source code rather than a credential: a path of names (`Token::STRING`),
+/// one that is called or indexed (`foo(a`, `Foo.bar(1)`, `items[i]`), a Ruby
+/// symbol (`:tSTRING_BEG`), or the start of an array of these. A
+/// generated secret can hold brackets too (Django's `SECRET_KEY`), so every
+/// word in the expression must read as a name or a number.
+fn is_expression(s: &str) -> bool {
+    if is_name_path(s) || SYMBOL.is_match(s) {
+        return true;
+    }
+    let item = s.trim_start_matches('[');
+    let Some(path) = NAME_PATH.find(item) else {
+        return false;
+    };
+    let rest = &item[path.end()..];
+    if rest.is_empty() {
+        return item.len() < s.len() && words(item).all(|w| !looks_generated(w));
+    }
+    rest.starts_with(['(', '['])
+        && rest
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_()[].:&@!?+-*=".contains(c))
+        && words(item).all(is_code_word)
+        && brackets_nest(s)
+}
+
+/// Names joined by `.` or `::`, and nothing else.
+fn is_name_path(s: &str) -> bool {
+    NAME_PATH.find(s).is_some_and(|m| m.end() == s.len())
+        && words(s).count() > 1
+        && words(s).all(|w| !looks_generated(w))
+}
+
+fn words(s: &str) -> impl Iterator<Item = &str> {
+    s.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .filter(|w| !w.is_empty())
+}
+
+static SYMBOL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^:[A-Za-z_]+$").unwrap());
+
+/// Whether each closing bracket matches the last one opened; brackets may be
+/// left open, since a value can stop partway through an expression.
+fn brackets_nest(s: &str) -> bool {
+    let mut open = Vec::new();
+    s.chars().all(|c| match c {
+        '(' | '[' => {
+            open.push(c);
+            true
+        }
+        ')' => open.pop() == Some('('),
+        ']' => open.pop() == Some('['),
+        _ => true,
+    })
+}
+
+/// A number, or a name with at most one run of digits (`base64_decode`).
+fn is_code_word(w: &str) -> bool {
+    let digit_runs = w
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|r| !r.is_empty())
+        .count();
+    w.bytes().all(|b| b.is_ascii_digit())
+        || (!w.starts_with(|c: char| c.is_ascii_digit())
+            && digit_runs <= 1
+            && !is_random_letters(w))
+}
+
+/// The characters of a generated token, so not a URL, a pattern or prose.
+static TOKEN_ALPHABET: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[A-Za-z0-9+/=_.\-]+$").unwrap());
+
+/// A header name: `X-Auth-Token`.
+static HEADER_NAME: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[A-Z][a-z]*(?:-[A-Z][a-z]*)+$").unwrap());
+
+/// Push the string literals that hold a secret in the expression at `at`:
+/// `decode("…")`. It runs to the end of the line, or to whitespace, `,` or `;`
+/// outside its brackets.
+fn literal_arguments(line: &str, mut at: usize, out: &mut Vec<Candidate>) {
+    let bytes = line.as_bytes();
+    let mut depth = 0usize;
+    while let Some(&b) = bytes.get(at) {
+        match b {
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth = depth.saturating_sub(1),
+            b',' | b';' if depth == 0 => return,
+            _ if depth == 0 && b.is_ascii_whitespace() => return,
+            b'"' | b'\'' | b'\\' => {
+                let escapes = bytes[at..].iter().take_while(|&&b| b == b'\\').count();
+                let quote = at + escapes;
+                at = quote + 1;
+                if !matches!(bytes.get(quote), Some(b'"' | b'\'')) {
+                    at = quote;
+                    continue;
+                }
+                let Some(len) =
+                    closing_quote(&line[at..], &line[quote - escapes..quote + 1], bytes[quote])
+                else {
+                    continue;
+                };
+                let text = &line[at..at + len];
+                if len >= KEYED_MIN_LEN
+                    && TOKEN_ALPHABET.is_match(text)
+                    && !HEADER_NAME.is_match(text)
+                    && looks_generated(text)
+                {
+                    out.push(Candidate {
+                        start: at,
+                        end: at + len,
+                        subtype: Some("keyed"),
+                        action: Action::Number {
+                            label: Label::Secret,
+                            value: text.to_string(),
+                        },
+                        rank: 20,
+                        greedy: false,
+                    });
+                }
+                at += len + escapes;
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+}
+
+fn is_quoted(line: &str, start: usize) -> bool {
+    line[..start].ends_with(['"', '\''])
+}
+
+/// An unquoted value that is code, not a whole secret: a path of names
+/// (`Dir.pwd`), or one that stops partway through an expression, where a
+/// bracket it opens closes later on the line (`foo(a` from `foo(a, b)`).
+pub fn is_code_piece(line: &str, start: usize, end: usize) -> bool {
+    let value = &line[start..end];
+    !is_quoted(line, start)
+        && (is_name_path(value)
+            || [('(', ')'), ('[', ']'), ('{', '}')]
+                .iter()
+                .any(|&(open, close)| {
+                    value.matches(open).count() > value.matches(close).count()
+                        && line[end..].contains(close)
+                }))
 }
 
 /// Whether a keyed value needs the shape gate, by the key's credential

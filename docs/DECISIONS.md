@@ -40,6 +40,14 @@ This replaced a Shannon-entropy gate, which got both sides wrong:
 `hunter2hunter2` scored too low and leaked, while entropy says nothing about
 whether a value reads as a name.
 
+Source code is kept too, since a parser's `token` holds no credential: a call,
+an index, a path of names, a symbol, a regexp literal
+(`detect::secrets::is_expression`). Brackets alone don't make a value code, as
+Django's `SECRET_KEY` holds them: every word must read as a name or a number,
+and the brackets must nest. The cost is an unquoted, symbol-heavy secret that
+happens to pass: about 1% of random 16-character ones, and almost no
+alphanumeric or base64 ones. Quoted values are never read as code.
+
 A password word (`password`, `passwd`, `passphrase`) skips the gate. Its value
 is scrubbed whatever it is, unless it is an obvious placeholder (empty,
 `true`/`false`/`null`, a `***` mask, a `[FILTERED]` marker). So
