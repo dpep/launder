@@ -2769,13 +2769,75 @@ fn a_secret_with_brackets_or_slashes_is_not_code() {
         ("password = find_item(a)", "password = <PASSWORD_1>"),
         // A path of names is not scrubbed elsewhere.
         (
-            "pwd = Dir.pwd\nputs Dir.pwd",
-            "pwd = <PASSWORD_1>\nputs Dir.pwd",
+            "password = Dir.pwd\nputs Dir.pwd",
+            "password = <PASSWORD_1>\nputs Dir.pwd",
         ),
         // The value stops mid-expression, so it is not scrubbed elsewhere.
         (
             "password = find_item(a, b)\ndef find_item(a, b)",
             "password = <PASSWORD_1>, b)\ndef find_item(a, b)",
         ),
+    ]);
+}
+
+#[test]
+fn types_references_and_patterns_are_not_secrets() {
+    check_unchanged(&[
+        // Rust and TypeScript types and paths.
+        "token: Option<String>,",
+        "token: Option<Token![;]>,",
+        "session: &HpkePrivateKey,",
+        "session_id: SessionId,",
+        "let t = Token::Punct(x);",
+        "use token::parse::ParseSess;",
+        "parse(Token::ZeroOrMore)?;",
+        "handle(token: Paren::default())?;",
+        "signature = this.#signatures[i];",
+        "authkey=self._authkey)",
+        "signature = Crypto.md5",
+        // Templates, a heredoc and patterns in a string.
+        "GITHUB_TOKEN: ${{secrets.GITHUB_TOKEN}}",
+        r#"token: "${{ secrets.DEPLOY_TOKEN_2 }}""#,
+        r##"token = "#{user.id}""##,
+        "'auth' => <<-SOURCE",
+        r"TOKEN = '(?<token>[[:alnum:]\-_]+)'",
+        // Prose.
+        r#"client_secret: "The verification token used for incoming requests.""#,
+        r#"token: "Токен подтверждения, используемый для запросов""#,
+        // `pwd` is as often a directory, and `_pass` a verb.
+        "pwd = PathUtil.pwd",
+        "@config_for_pwd = options[:config_store].for_pwd",
+        "range_to_pass = callback_argument(range)",
+    ]);
+}
+
+#[test]
+fn a_secret_that_resembles_a_type_or_prose_is_redacted() {
+    check(&[
+        (
+            concat!("token::Zq8vN2kL", "p4RxQm7TzY3w"),
+            "token:<SECRET_1>",
+        ),
+        (concat!("token::aQdXmRtW", "bKzLpVnC"), "token:<SECRET_1>"),
+        (concat!("token=:aQdXmRtW", "bKzLpVnC"), "token=<SECRET_1>"),
+        (
+            concat!("token=Ab<Zq8vN2kL", "p4RxQm7TzY3w>"),
+            "token=<SECRET_1>",
+        ),
+        (
+            concat!(
+                r#"secret: "abandon ability able "#,
+                r#"about above absent""#
+            ),
+            r#"secret: "<SECRET_1>""#,
+        ),
+        (
+            concat!(r#"secret: "My key is Zq8vN2kL"#, r#"p4RxQm7T.""#),
+            r#"secret: "<SECRET_1>""#,
+        ),
+        // Config, not source: no spaces around `=`, or no call.
+        ("DB_PASS=find(me)", "DB_PASS=<PASSWORD_1>"),
+        ("pwd = summer.rain", "pwd = <PASSWORD_1>"),
+        ("password = PathUtil.pwd", "password = <PASSWORD_1>"),
     ]);
 }

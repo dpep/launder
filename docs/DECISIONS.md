@@ -41,12 +41,14 @@ This replaced a Shannon-entropy gate, which got both sides wrong:
 whether a value reads as a name.
 
 Source code is kept too, since a parser's `token` holds no credential: a call,
-an index, a path of names, a symbol, a regexp literal
+an index, a path of names, a type, a symbol, a regexp
 (`detect::secrets::is_expression`). Brackets alone don't make a value code, as
 Django's `SECRET_KEY` holds them: every word must read as a name or a number,
 and the brackets must nest. The cost is an unquoted, symbol-heavy secret that
-happens to pass: about 1% of random 16-character ones, and almost no
-alphanumeric or base64 ones. Quoted values are never read as code.
+happens to pass: about 2% of random 16-character ones, and under 0.1% of
+alphanumeric ones. A quoted value is never read as code, but a template, a
+regexp or a sentence is kept. All-lowercase words with no punctuation are not a
+sentence, since a recovery phrase looks the same.
 
 A password word (`password`, `passwd`, `passphrase`) skips the gate. Its value
 is scrubbed whatever it is, unless it is an obvious placeholder (empty,
