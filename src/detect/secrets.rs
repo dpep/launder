@@ -780,10 +780,12 @@ fn keyed(
     if gated && (literal || TEMPLATE.is_match(text)) && words(text).all(is_code_word) {
         return;
     }
-    // `Token::Punct`: the first colon was read as the key's separator.
+    // `Token::Punct`, `token::{A, B}`: the first colon was read as the key's
+    // separator.
     let scoped = text
         .strip_prefix(':')
-        .filter(|_| line[..start].ends_with(':'));
+        .filter(|_| line[..start].ends_with(':'))
+        .map(|p| p.trim_start_matches('{'));
     if !quoted
         && (gated || is_assigned_code(line, start, word, text))
         && (is_expression(scoped.unwrap_or(text)) || scoped.is_some_and(is_scoped_name))
@@ -897,6 +899,11 @@ fn is_expression(s: &str) -> bool {
         return false;
     };
     let rest = &item[path.end()..];
+    // A turbofish: `parse::<T>()`.
+    let rest = rest
+        .strip_prefix("::")
+        .filter(|r| r.starts_with('<'))
+        .unwrap_or(rest);
     if rest.is_empty() {
         return item.len() < s.len() && words(item).all(is_name);
     }
@@ -919,7 +926,7 @@ fn trim_outer_closers(s: &str) -> &str {
     let mut extra = [(')', '('), (']', '['), ('}', '{')]
         .map(|(close, open)| (close, count(close).saturating_sub(count(open))));
     s.trim_end_matches(|c| {
-        matches!(c, '?' | ':')
+        matches!(c, '?' | ':' | '`')
             || extra.iter_mut().any(|(close, n)| {
                 let trim = *close == c && *n > 0;
                 *n -= usize::from(trim);

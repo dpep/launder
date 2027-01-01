@@ -6,6 +6,12 @@ exit codes — is the public API.
 Entries from 0.1.0 to 0.1.5 are reconstructed from tags and commit messages, so
 they summarise what shipped rather than every commit.
 
+## Unreleased
+
+### Fixed
+- Rust paths after a token or session module are kept: `token::{A, B}`, a
+  turbofish (`input.parse::<Token![struct]>()`), and a path in backticks.
+
 ## 0.3.4 — 2027-01-01
 
 ### Fixed
