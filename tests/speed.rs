@@ -38,3 +38,17 @@ fn one_non_ascii_char_does_not_slow_a_line() {
         "ASCII {base:?}, with one `é` {slow:?}"
     );
 }
+
+#[test]
+fn unclosed_calls_stay_linear() {
+    for unit in ["token=f( ", "token=f(\"Zq8vN2kLp4Rx\" ", "password=foo(a "] {
+        let small = time_line(&unit.repeat((1 << 14) / unit.len()));
+        let large = time_line(&unit.repeat((1 << 16) / unit.len()));
+        assert!(
+            large < small * 10 + Duration::from_millis(50),
+            "{unit:?}: 16K {small:?}, 64K {large:?}"
+        );
+    }
+    let closers = format!("token=f({}", ")?".repeat(1 << 15));
+    assert!(time_line(&closers) < Duration::from_secs(2));
+}

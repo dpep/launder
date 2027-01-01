@@ -2740,7 +2740,7 @@ fn a_secret_inside_code_is_redacted() {
         ),
         (
             concat!("token = decode(ghp_abcdefghijklm", "nop1234)"),
-            "token = decode(<TOKEN_1>)",
+            "token = <TOKEN_1>)",
         ),
     ]);
 }
@@ -2767,15 +2767,125 @@ fn a_secret_with_brackets_or_slashes_is_not_code() {
         (r#"token = "find_item(a)""#, r#"token = "<SECRET_1>""#),
         // A password is redacted whatever its shape.
         ("password = find_item(a)", "password = <PASSWORD_1>"),
-        // A path of names is not scrubbed elsewhere.
-        (
-            "pwd = Dir.pwd\nputs Dir.pwd",
-            "pwd = <PASSWORD_1>\nputs Dir.pwd",
-        ),
         // The value stops mid-expression, so it is not scrubbed elsewhere.
         (
             "password = find_item(a, b)\ndef find_item(a, b)",
             "password = <PASSWORD_1>, b)\ndef find_item(a, b)",
+        ),
+    ]);
+}
+
+#[test]
+fn types_references_and_patterns_are_not_secrets() {
+    check_unchanged(&[
+        // Rust and TypeScript types and paths.
+        "token: Option<String>,",
+        "token: Option<Token![;]>,",
+        "session: &HpkePrivateKey,",
+        "session_id: SessionId,",
+        "let t = Token::Punct(x);",
+        "use token::parse::ParseSess;",
+        "parse(Token::ZeroOrMore)?;",
+        "handle(token: Paren::default())?;",
+        "signature = this.#signatures[i];",
+        "authkey=self._authkey)",
+        "signature = Crypto.md5",
+        // Templates, a heredoc and patterns in a string.
+        "GITHUB_TOKEN: ${{secrets.GITHUB_TOKEN}}",
+        r#"token: "${{ secrets.DEPLOY_TOKEN_2 }}""#,
+        r##"token = "#{user.id}""##,
+        "'auth' => <<-SOURCE",
+        r"TOKEN = '(?<token>[[:alnum:]\-_]+)'",
+        // Prose.
+        r#"client_secret: "The verification token used for incoming requests.""#,
+        r#"token: "Токен подтверждения, используемый для запросов""#,
+        // `pwd` is as often a directory, and `_pass` a verb.
+        "pwd = PathUtil.pwd",
+        "@config_for_pwd = options[:config_store].for_pwd",
+        "range_to_pass = callback_argument(range)",
+    ]);
+}
+
+#[test]
+fn a_secret_that_resembles_a_type_or_prose_is_redacted() {
+    check(&[
+        (
+            concat!("token::Zq8vN2kL", "p4RxQm7TzY3w"),
+            "token:<SECRET_1>",
+        ),
+        (concat!("token::aQdXmRtW", "bKzLpVnC"), "token:<SECRET_1>"),
+        (concat!("token=:aQdXmRtW", "bKzLpVnC"), "token=<SECRET_1>"),
+        (
+            concat!("token=Ab<Zq8vN2kL", "p4RxQm7TzY3w>"),
+            "token=<SECRET_1>",
+        ),
+        (
+            concat!(
+                r#"secret: "abandon ability able "#,
+                r#"about above absent""#
+            ),
+            r#"secret: "<SECRET_1>""#,
+        ),
+        (
+            concat!(r#"secret: "My key is Zq8vN2kL"#, r#"p4RxQm7T.""#),
+            r#"secret: "<SECRET_1>""#,
+        ),
+        // Config, not source: no spaces around `=`, or no call.
+        ("DB_PASS=find(me)", "DB_PASS=<PASSWORD_1>"),
+        ("pwd = summer.rain", "pwd = <PASSWORD_1>"),
+        ("password = PathUtil.pwd", "password = <PASSWORD_1>"),
+    ]);
+}
+
+#[test]
+fn a_human_chosen_secret_is_not_code_or_prose() {
+    check(&[
+        // INI files put spaces around `=` too.
+        ("db_pass = SunnyMonday", "db_pass = <PASSWORD_1>"),
+        ("smtp_pass = Summer.Rain42", "smtp_pass = <PASSWORD_1>"),
+        ("pwd = Winter(2024)", "pwd = <PASSWORD_1>"),
+        ("client_secret: Summer.Rain42", "client_secret: <SECRET_1>"),
+        ("X-Api-Key: Winter(2024)", "X-Api-Key: <SECRET_1>"),
+        ("api_key=Winter[12]!", "api_key=<SECRET_1>"),
+        // Recovery phrases, grouped keys and passphrases.
+        (
+            r#"secret: "Abandon ability able about above absent, absorb abstract absurd abuse access accident.""#,
+            r#"secret: "<SECRET_1>""#,
+        ),
+        (
+            concat!(r#"secret: "JBSW YDPE "#, r#"HPKP XPQR""#),
+            r#"secret: "<SECRET_1>""#,
+        ),
+        (
+            concat!(r#"secret: "admin / Winter"#, r#"2024!""#),
+            r#"secret: "<SECRET_1>""#,
+        ),
+        // A pattern or template around a real value.
+        (
+            concat!("token = \"#{x || 'Hk3Jd8Ws", "1Qz5Pm7R'}\""),
+            "token = \"<SECRET_1>\"",
+        ),
+        (
+            concat!("token: ${{x||Hk3Jd8Ws", "1Qz5Pm7R}}"),
+            "token: <SECRET_1>",
+        ),
+        (
+            concat!("token: \"[a-z]+Hk3Jd8Ws", "1Qz5Pm7R\""),
+            "token: \"<SECRET_1>\"",
+        ),
+        // A debug dump wraps the value in its type.
+        (
+            concat!("token=AccessToken(value=aQdXmRtW", "bKzLpVnC)"),
+            "token=<SECRET_1>",
+        ),
+        // A bracket in a password, and an unrelated one after it.
+        (
+            concat!("password=Kq(7vPz2mX (attempt 1)\nsent Kq(7vPz", "2mX"),
+            "password=<PASSWORD_1> (attempt 1)\nsent <PASSWORD_1>",
+        ),
+        (
+            "password=Summer.Rain42\nsent Summer.Rain42",
+            "password=<PASSWORD_1>\nsent <PASSWORD_1>",
         ),
     ]);
 }

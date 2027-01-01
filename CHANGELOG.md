@@ -11,12 +11,16 @@ they summarise what shipped rather than every commit.
 ### Fixed
 - Source code under a token, secret or key word is kept: a call or index
   (`left_token = left_ref_bracket(node, tokens)`), a path of names
-  (`token = Token::STRING`), a symbol, or a regexp literal. An unquoted secret
-  made only of words and brackets (`token=correct_horse(1`) is now kept too;
-  quote it to have it scrubbed.
+  (`token = Token::STRING`), a type (`token: Option<String>`), a symbol, a
+  regexp, a heredoc opener, or a template (`${{ secrets.X }}`). So is a quoted
+  sentence. An unquoted secret made only of words and
+  brackets (`token=correct_horse(1`) is now kept too; quote it to have it
+  scrubbed.
+- Code assigned to a `pwd` or `…_pass` variable is kept: `pwd = Dir.pwd`.
+  `password`, `passwd` and `passphrase` still scrub any value.
 - A secret quoted inside a call is scrubbed: `token = decode("…")`.
-- A piece of code found under a password word (`pwd = Dir.pwd`) is scrubbed
-  there only, not everywhere it appears.
+- A piece of code scrubbed under a password word (`password = foo(a, b)`) is
+  scrubbed there only, not everywhere it appears.
 
 ## 0.3.3 — 2026-12-26
 

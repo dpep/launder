@@ -558,6 +558,7 @@ static HOST_TAIL: LazyLock<Regex> = LazyLock::new(|| {
 /// Push the secret candidates `line` holds, and its logins.
 pub fn scan(line: &str, out: &mut Vec<Candidate>) {
     cookies(line, out);
+    let mut read = 0;
     for prefix in PREFIX_TOKENS.iter() {
         for m in prefix.re.find_iter(line) {
             if prefix.needs_upper && !m.as_str().bytes().any(|b| b.is_ascii_uppercase()) {
@@ -660,7 +661,7 @@ pub fn scan(line: &str, out: &mut Vec<Candidate>) {
     }
     for m in DOCKER_LOGIN_P.find_iter(line) {
         let span = value_span(line, m.end());
-        keyed(line, "password", "", "password", span, out);
+        keyed(line, "password", "", "password", span, &mut read, out);
     }
     // GitHub Actions' `::add-mask::VALUE` declares its value a secret.
     for (at, _) in line.match_indices("::add-mask::") {
@@ -689,13 +690,13 @@ pub fn scan(line: &str, out: &mut Vec<Candidate>) {
             continue;
         }
         let span = value_span(line, caps.get(0).unwrap().end());
-        keyed(line, &caps[1], &caps[2], &caps[3], span, out);
+        keyed(line, &caps[1], &caps[2], &caps[3], span, &mut read, out);
     }
     for caps in CLI_FLAG.captures_iter(line) {
         let at = caps.get(0).unwrap().end();
         if !line[at..].starts_with('-') {
             let span = value_span(line, at);
-            keyed(line, &caps[2], &caps[1], &caps[2], span, out);
+            keyed(line, &caps[2], &caps[1], &caps[2], span, &mut read, out);
         }
     }
     for caps in XML_ELEMENT.captures_iter(line) {
@@ -707,6 +708,7 @@ pub fn scan(line: &str, out: &mut Vec<Candidate>) {
                 &caps[2],
                 &caps[3],
                 (val.start(), val.end()),
+                &mut read,
                 out,
             );
         }
@@ -718,7 +720,7 @@ pub fn scan(line: &str, out: &mut Vec<Candidate>) {
                 login(line, (val.start(), val.end()), "netrc_login", out);
             } else {
                 let span = value_span(line, val.start());
-                keyed(line, "password", "", "password", span, out);
+                keyed(line, "password", "", "password", span, &mut read, out);
             }
         }
     }
@@ -750,13 +752,15 @@ fn aws_secret_keys(line: &str, out: &mut Vec<Candidate>) {
 }
 
 /// Judge the value of a credential key at `start..end` and push it if it is
-/// one. `prefix` and `word` split the key (`DB_` + `PASSWORD`).
+/// one. `prefix` and `word` split the key (`DB_` + `PASSWORD`). `read` is how
+/// far the line has been read for string arguments.
 fn keyed(
     line: &str,
     key: &str,
     prefix: &str,
     word: &str,
     (start, end): (usize, usize),
+    read: &mut usize,
     out: &mut Vec<Candidate>,
 ) {
     let Some(gated) = shape_gated(prefix, word) else {
@@ -767,14 +771,28 @@ fn keyed(
     if is_placeholder_value(text) || is_shell_cwd(key, text) {
         return;
     }
-    if gated && !is_quoted(line, start) {
-        if REGEXP_LITERAL.is_match(text) {
-            return;
+    let quoted = is_quoted(line, start);
+    let literal = if quoted {
+        is_prose(text) || is_pattern(text)
+    } else {
+        REGEXP_LITERAL.is_match(text) || HEREDOC.is_match(text)
+    };
+    if gated && (literal || TEMPLATE.is_match(text)) && words(text).all(is_code_word) {
+        return;
+    }
+    // `Token::Punct`: the first colon was read as the key's separator.
+    let scoped = text
+        .strip_prefix(':')
+        .filter(|_| line[..start].ends_with(':'));
+    if !quoted
+        && (gated || is_assigned_code(line, start, word, text))
+        && (is_expression(scoped.unwrap_or(text)) || scoped.is_some_and(is_scoped_name))
+    {
+        // A call nested in one already read was read with it.
+        if start >= *read {
+            *read = literal_arguments(line, start, out);
         }
-        if is_expression(text) {
-            literal_arguments(line, start, out);
-            return;
-        }
+        return;
     }
     if gated
         && (text.chars().count() < KEYED_MIN_LEN
@@ -808,44 +826,117 @@ static REGEXP_LITERAL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(?:%r[{(\[]|/[^/]*[\[\](){}\\^$*?|][^/]*/[a-z]*(?:\.[a-z_]+)*$)").unwrap()
 });
 
+/// A heredoc's opening: `<<~SQL`.
+static HEREDOC: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^<<[-~]?[A-Z][A-Z_]*$").unwrap());
+
+/// A reference some other program fills in: `${{ secrets.X }}`, `#{user.id}`.
+static TEMPLATE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"^(?:\$\{\{[^{}"']*\}\}|#\{[^{}"']*\}|%\{[a-z_]+\})$"#).unwrap());
+
+/// A regexp written as a string: it holds a group or class opener.
+fn is_pattern(s: &str) -> bool {
+    ["(?:", "(?<", "[[:", "[a-z", "[A-Z", "[0-9"]
+        .iter()
+        .any(|p| s.contains(p))
+}
+
+/// The fewest words in a sentence; a shorter one could be a passphrase.
+const PROSE_MIN_WORDS: usize = 3;
+
+/// The shortest recovery phrase; a longer text needs a short word to be prose.
+const PHRASE_MIN_WORDS: usize = 12;
+
+/// A sentence, as in a translation file. A recovery phrase, grouped key or
+/// passphrase has words too, but not the small ones (`is`, `de`, `for`)
+/// a sentence is built with; text in another script may lack them.
+fn is_prose(s: &str) -> bool {
+    let words = || {
+        s.split_whitespace()
+            .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()))
+            .filter(|w| !w.is_empty())
+    };
+    let count = words().count();
+    let plain = words().all(|w| {
+        !(w.contains(|c: char| c.is_ascii_digit()) && w.contains(char::is_alphabetic))
+            && !is_random_letters(w)
+    });
+    let width = |w: &str| w.chars().count();
+    let first = words().next().map_or(0, width);
+    let short = words().any(|w| {
+        (width(w) <= 2 && w.chars().all(char::is_lowercase))
+            || ["the", "for", "and", "your"]
+                .iter()
+                .any(|f| w.eq_ignore_ascii_case(f))
+    });
+    count >= PROSE_MIN_WORDS
+        && plain
+        && words().any(|w| width(w) != first)
+        && (short || (!s.is_ascii() && count < PHRASE_MIN_WORDS))
+}
+
 /// A variable, or a path of names to one: `foo`, `@a.b`, `Foo::BAR`, `a&.b`.
 static NAME_PATH: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"^@{0,2}[A-Za-z_][A-Za-z0-9_]*[!?]?(?:(?:&?\.|\?\.|::|->)[A-Za-z_][A-Za-z0-9_]*[!?]?)*",
+        r"^@{0,2}[A-Za-z_][A-Za-z0-9_]*[!?]?(?:(?:&?\.#?|\?\.|::|->)[A-Za-z_][A-Za-z0-9_]*[!?]?)*",
     )
     .unwrap()
 });
 
 /// Source code rather than a credential: a path of names (`Token::STRING`),
-/// one that is called or indexed (`foo(a`, `Foo.bar(1)`, `items[i]`), a Ruby
-/// symbol (`:tSTRING_BEG`), or the start of an array of these. A
-/// generated secret can hold brackets too (Django's `SECRET_KEY`), so every
-/// word in the expression must read as a name or a number.
+/// one that is called, indexed or generic (`foo(a`, `items[i]`, `Option<T>`),
+/// a Ruby symbol (`:tSTRING_BEG`), or the start of an array or a reference to
+/// these. A generated secret can hold brackets too (Django's `SECRET_KEY`), so
+/// every word in the expression must read as a name or a number.
 fn is_expression(s: &str) -> bool {
-    if is_name_path(s) || SYMBOL.is_match(s) {
+    let s = trim_outer_closers(s);
+    if is_name_path(s) || SYMBOL.is_match(s) || TYPE_NAME.is_match(s) {
         return true;
     }
-    let item = s.trim_start_matches('[');
+    let item = s.trim_start_matches(['[', '(', '&']);
     let Some(path) = NAME_PATH.find(item) else {
         return false;
     };
     let rest = &item[path.end()..];
     if rest.is_empty() {
-        return item.len() < s.len() && words(item).all(|w| !looks_generated(w));
+        return item.len() < s.len() && words(item).all(is_name);
     }
-    rest.starts_with(['(', '['])
+    rest.starts_with(['(', '[', '<'])
         && rest
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "_()[].:&@!?+-*=".contains(c))
+            .all(|c| c.is_ascii_alphanumeric() || "_()[]<>.:&@!?+-*=".contains(c))
         && words(item).all(is_code_word)
         && brackets_nest(s)
+        && !WORD_AND_NUMBER.is_match(item)
+}
+
+/// A password someone chose, rather than a call: `Winter(2024)`.
+static WORD_AND_NUMBER: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[A-Z][A-Za-z]*[(\[][0-9]+[^A-Za-z]*$").unwrap());
+
+/// Drop what follows an expression that is an argument: `a)?`, `a):`.
+fn trim_outer_closers(s: &str) -> &str {
+    let count = |c| s.matches(c).count();
+    let mut extra = [(')', '('), (']', '['), ('}', '{')]
+        .map(|(close, open)| (close, count(close).saturating_sub(count(open))));
+    s.trim_end_matches(|c| {
+        matches!(c, '?' | ':')
+            || extra.iter_mut().any(|(close, n)| {
+                let trim = *close == c && *n > 0;
+                *n -= usize::from(trim);
+                trim
+            })
+    })
 }
 
 /// Names joined by `.` or `::`, and nothing else.
 fn is_name_path(s: &str) -> bool {
-    NAME_PATH.find(s).is_some_and(|m| m.end() == s.len())
-        && words(s).count() > 1
-        && words(s).all(|w| !looks_generated(w))
+    words(s).count() > 1 && is_scoped_name(s)
+}
+
+/// A name that a `::` before it shows to be code, or a path of them.
+fn is_scoped_name(s: &str) -> bool {
+    let s = trim_outer_closers(s);
+    NAME_PATH.find(s).is_some_and(|m| m.end() == s.len()) && words(s).all(is_name)
 }
 
 fn words(s: &str) -> impl Iterator<Item = &str> {
@@ -853,7 +944,35 @@ fn words(s: &str) -> impl Iterator<Item = &str> {
         .filter(|w| !w.is_empty())
 }
 
-static SYMBOL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^:[A-Za-z_]+$").unwrap());
+/// A name by the value gate's rule, or one it is strict about in a value
+/// alone: `_authkey`, `md5`, `SessionId`.
+fn is_name(w: &str) -> bool {
+    let w = w.trim_start_matches('_');
+    let base = w.trim_end_matches(|c: char| c.is_ascii_digit());
+    let digits = w.len() - base.len();
+    // `Rain42` is how people write passwords.
+    (digits == 0 || (digits <= 3 && base.bytes().all(|b| b.is_ascii_lowercase())))
+        && (base.is_empty() || !looks_generated(base) || TYPE_NAME.is_match(base))
+}
+
+/// `:name`, and the `t` a Ruby parser's token types start with.
+static SYMBOL: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^:(?:[a-z]+|t?[A-Z]+)(?:_(?:[a-z]+|[A-Z]+))*$").unwrap());
+
+static TYPE_NAME: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[A-Z][a-z]{2,}(?:[A-Z][a-z]+)+$").unwrap());
+
+/// Whether code is assigned to a key that is a password in config but often
+/// not in source: `pwd = Dir.pwd`, `range_to_pass = f(x)`. Source puts spaces
+/// around `=`, but so does some config, so the value must name a working
+/// directory or be a call or index that isn't just a word and a number.
+fn is_assigned_code(line: &str, start: usize, word: &str, text: &str) -> bool {
+    static CALL: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^@{0,2}[a-z_][^(\[]*[(\[](?:[)\]]|.*[A-Za-z])").unwrap());
+    ["pwd", "pass"].iter().any(|w| word.eq_ignore_ascii_case(w))
+        && line[..start].ends_with(" = ")
+        && (text.ends_with(".pwd") || CALL.is_match(text))
+}
 
 /// Whether each closing bracket matches the last one opened; brackets may be
 /// left open, since a value can stop partway through an expression.
@@ -879,8 +998,13 @@ fn is_code_word(w: &str) -> bool {
     w.bytes().all(|b| b.is_ascii_digit())
         || (!w.starts_with(|c: char| c.is_ascii_digit())
             && digit_runs <= 1
-            && !is_random_letters(w))
+            && w.split('_')
+                .all(|part| part.len() < LETTER_RUN_MIN_LEN || CAMEL_NAME.is_match(part)))
 }
+
+/// Camel humps, which long random letters rarely form.
+static CAMEL_NAME: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[a-z]*(?:[A-Z][a-z]+)+[0-9]{0,3}$").unwrap());
 
 /// The characters of a generated token, so not a URL, a pattern or prose.
 static TOKEN_ALPHABET: LazyLock<Regex> =
@@ -892,16 +1016,16 @@ static HEADER_NAME: LazyLock<Regex> =
 
 /// Push the string literals that hold a secret in the expression at `at`:
 /// `decode("…")`. It runs to the end of the line, or to whitespace, `,` or `;`
-/// outside its brackets.
-fn literal_arguments(line: &str, mut at: usize, out: &mut Vec<Candidate>) {
+/// outside its brackets. Returns where it stopped.
+fn literal_arguments(line: &str, mut at: usize, out: &mut Vec<Candidate>) -> usize {
     let bytes = line.as_bytes();
     let mut depth = 0usize;
     while let Some(&b) = bytes.get(at) {
         match b {
             b'(' | b'[' | b'{' => depth += 1,
             b')' | b']' | b'}' => depth = depth.saturating_sub(1),
-            b',' | b';' if depth == 0 => return,
-            _ if depth == 0 && b.is_ascii_whitespace() => return,
+            b',' | b';' if depth == 0 => return at,
+            _ if depth == 0 && b.is_ascii_whitespace() => return at,
             b'"' | b'\'' | b'\\' => {
                 let escapes = bytes[at..].iter().take_while(|&&b| b == b'\\').count();
                 let quote = at + escapes;
@@ -939,25 +1063,34 @@ fn literal_arguments(line: &str, mut at: usize, out: &mut Vec<Candidate>) {
         }
         at += 1;
     }
+    at
 }
 
 fn is_quoted(line: &str, start: usize) -> bool {
     line[..start].ends_with(['"', '\''])
 }
 
-/// An unquoted value that is code, not a whole secret: a path of names
-/// (`Dir.pwd`), or one that stops partway through an expression, where a
-/// bracket it opens closes later on the line (`foo(a` from `foo(a, b)`).
+/// How far past a value to look for the bracket that closes it.
+const CLOSER_REACH: usize = 1024;
+
+/// An unquoted value that is a piece of code, not a whole secret: a bracket it
+/// opens closes later on the line (`foo(a` from `foo(a, b)`).
 pub fn is_code_piece(line: &str, start: usize, end: usize) -> bool {
     let value = &line[start..end];
-    !is_quoted(line, start)
-        && (is_name_path(value)
-            || [('(', ')'), ('[', ']'), ('{', '}')]
-                .iter()
-                .any(|&(open, close)| {
-                    value.matches(open).count() > value.matches(close).count()
-                        && line[end..].contains(close)
-                }))
+    if is_quoted(line, start) || !is_expression(value) {
+        return false;
+    }
+    let mut depth = 0i32;
+    let mut step = |b: u8| {
+        match b {
+            b'(' | b'[' => depth += 1,
+            b')' | b']' => depth -= 1,
+            _ => {}
+        }
+        depth
+    };
+    let open = value.bytes().fold(0, |_, b| step(b));
+    open > 0 && line[end..].bytes().take(CLOSER_REACH).any(|b| step(b) == 0)
 }
 
 /// Whether a keyed value needs the shape gate, by the key's credential

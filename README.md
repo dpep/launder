@@ -81,7 +81,7 @@ launder is structural: it matches shapes, prefixes, and key words. It does not u
 - **Your company's public hostnames.** `api.acme-corp.com` looks like any other public host. `--watch acme-corp.com` fixes that (see below).
 - **Bare tokens.** A random string with no known prefix and no credential word next to it (`session q7Xr2mLp9vZ4tK8sW1nB expired`) stays, unless it's one of your own credentials (see below).
 - **Identifier-shaped values.** A single word or camel-case value, even under a key (`secret=HunterTwo`, `client_id=OrderService`), stays; most of those are names, not secrets.
-- **Values that read as code.** An unquoted call, index or path of names under a token, secret or key word (`token = lexer.next_token(1)`) stays; a secret quoted inside it is still scrubbed.
+- **Values that read as code or prose.** Under a token, secret or key word, an unquoted call, index, type or path of names (`token = lexer.next_token(1)`) stays, as does a quoted sentence. A secret quoted inside a call is still scrubbed.
 - **What comes before it's learned.** launder streams, so it can't go back: `Spring2026!` on a line above `password: Spring2026!` stays, as does `alice` above the first `/Users/alice`.
 - **Customer and account IDs.** `cus_48213`, `acct 99812231` stay.
 
