@@ -6,7 +6,7 @@ exit codes — is the public API.
 Entries from 0.1.0 to 0.1.5 are reconstructed from tags and commit messages, so
 they summarise what shipped rather than every commit.
 
-## Unreleased
+## 0.3.4 — 2027-01-01
 
 ### Fixed
 - Source code under a token, secret or key word is kept: a call or index
